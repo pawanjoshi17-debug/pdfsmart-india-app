@@ -1,0 +1,10 @@
+{
+  "name": "PDFSmart India",
+  "description": "Every PDF Solution in One Place. Privacy-first, Android-ready PDF utility with 14 local browser tools in English and Hindi.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

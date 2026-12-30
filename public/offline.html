@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#5B3DF5" />
+    <title>Offline — PDFSmart India</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f8f6ff;
+        --card: #ffffff;
+        --ink: #17132b;
+        --muted: #6b638c;
+        --border: #ede8ff;
+        --purple: #5b3df5;
+        --purple-soft: #efeaff;
+        --purple-ink: #4f32e0;
+        --emerald-soft: #ecfdf5;
+        --emerald-ink: #059669;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e0b1a;
+          --card: #1b1636;
+          --ink: #f5f3ff;
+          --muted: #a69dc9;
+          --border: #2c2552;
+          --purple: #7c5cff;
+          --purple-soft: #28204f;
+          --purple-ink: #c4b5fd;
+          --emerald-soft: #0b2e24;
+          --emerald-ink: #34d399;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        background: linear-gradient(180deg, var(--bg) 0%, var(--card) 100%);
+        color: var(--ink);
+        font-family: "Inter", "Noto Sans Devanagari", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: max(1.25rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+          max(1.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+      }
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        padding: 24px;
+        box-shadow: 0 12px 32px rgba(91, 61, 245, 0.08);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .brand img {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+      }
+      .brand-title {
+        font-size: 18px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      .brand-title span {
+        color: var(--purple);
+      }
+      .brand-sub {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 22px;
+        line-height: 1.25;
+        font-weight: 800;
+      }
+      p {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+      .box {
+        margin-top: 16px;
+        border-radius: 16px;
+        padding: 14px;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .box-emerald {
+        background: var(--emerald-soft);
+        color: var(--emerald-ink);
+      }
+      .box-purple {
+        background: var(--purple-soft);
+        color: var(--purple-ink);
+      }
+      .box strong {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 13px;
+      }
+      .actions {
+        display: grid;
+        gap: 10px;
+        margin-top: 20px;
+      }
+      .btn {
+        min-height: 48px;
+        border-radius: 999px;
+        font-size: 14px;
+        font-weight: 700;
+        border: none;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .btn-primary {
+        background: #5b3df5;
+        color: #ffffff;
+        box-shadow: 0 6px 18px rgba(91, 61, 245, 0.25);
+      }
+      .btn-secondary {
+        background: var(--purple-soft);
+        color: var(--purple-ink);
+      }
+      .hi {
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--border);
+        font-size: 13px;
+        color: var(--muted);
+        line-height: 1.6;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card" role="main">
+      <div class="brand">
+        <img src="/pwa-192x192.png" alt="PDFSmart India" width="44" height="44" />
+        <div>
+          <div class="brand-title">PDFSmart <span>India</span></div>
+          <div class="brand-sub">All-in-One PDF Workspace</div>
+        </div>
+      </div>
+
+      <h1>You are currently offline</h1>
+      <p>No active internet connection was detected on your device.</p>
+
+      <div class="box box-emerald">
+        <strong>Available offline on your device</strong>
+        Cached local PDF tools (Merge, Split, Compress, Image to PDF, Annotate, Watermark, Sign, Protect, Unlock, Passport Photo, Organize) run locally in your browser without uploading files.
+      </div>
+
+      <div class="box box-purple">
+        <strong>Requires internet connection</strong>
+        AI Document Summary, AI Chat with PDF (Gemini), and first-time OCR language downloads cannot run offline. Reconnect to use AI features.
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn btn-primary" onclick="window.location.reload()">
+          Retry Connection
+        </button>
+        <a class="btn btn-secondary" href="/">Open Local PDF Tools</a>
+      </div>
+
+      <p class="hi">
+        <strong>आप अभी ऑफ़लाइन हैं:</strong> स्थानीय PDF टूल बिना इंटरनेट के चलते हैं, लेकिन AI सारांश और AI चैट के लिए सक्रिय इंटरनेट कनेक्शन आवश्यक है।
+      </p>
+    </main>
+  </body>
+</html>

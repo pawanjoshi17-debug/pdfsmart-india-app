@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED"/>
+      <stop offset="50%" stop-color="#5B3DF5"/>
+      <stop offset="100%" stop-color="#4338CA"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="256" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="256" rx="112" fill="url(#gloss)"/>
+  <path d="M150 112C150 96.536 162.536 84 178 84H300L376 160V400C376 415.464 363.464 428 348 428H178C162.536 428 150 415.464 150 400V112Z" fill="#FFFFFF"/>
+  <path d="M300 84L376 160H324C310.745 160 300 149.255 300 136V84Z" fill="#DDD6FE"/>
+  <rect x="190" y="184" width="128" height="22" rx="11" fill="#EFEAFF"/>
+  <rect x="190" y="226" width="96" height="22" rx="11" fill="#DDD6FE"/>
+  <rect x="190" y="280" width="146" height="68" rx="18" fill="#5B3DF5"/>
+  <text x="263" y="325" font-family="Inter, system-ui, sans-serif" font-size="36" font-weight="800" fill="#FFFFFF" text-anchor="middle" letter-spacing="1.5">PDF</text>
+  <circle cx="380" cy="118" r="32" fill="#10B981" stroke="#5B3DF5" stroke-width="8"/>
+  <path d="M380 100L385 113L398 118L385 123L380 136L375 123L362 118L375 113L380 100Z" fill="#FFFFFF"/>
+</svg>
