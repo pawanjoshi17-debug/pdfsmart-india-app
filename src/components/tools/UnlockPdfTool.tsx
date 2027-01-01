@@ -10,7 +10,7 @@ import {ResultCard} from '../common/ResultCard';
 import {ToolShell} from '../common/ToolShell';
 
 export const UnlockPdfTool: React.FC = () => {
-  const {t, addRecentFile} = useApp();
+  const {t, language, addRecentFile} = useApp();
   const [file, setFile] = useState<File | null>(null);
   const [needsPassword, setNeedsPassword] = useState(false);
   const [alreadyOpen, setAlreadyOpen] = useState(false);
@@ -203,7 +203,7 @@ export const UnlockPdfTool: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowPassword((s) => !s)}
-                      aria-label="Toggle password visibility"
+                      aria-label={language === 'hi' ? 'पासवर्ड दिखाएँ/छुपाएँ' : 'Toggle password visibility'}
                       className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-500"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -220,6 +220,12 @@ export const UnlockPdfTool: React.FC = () => {
                   />
                   <span>{t.unlock.authCheckbox}</span>
                 </label>
+
+                <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-xl px-3.5 py-2.5">
+                  {language === 'hi'
+                    ? 'नोट: ब्राउज़र में अनलॉक की गई प्रति पेजों को उच्च-गुणवत्ता वाली इमेज के रूप में सेव करती है (मूल selectable text/links सुरक्षित नहीं रहते)।'
+                    : 'Note: The browser-unlocked copy exports pages as high-resolution images, so original selectable text and hyperlinks are not preserved.'}
+                </p>
               </div>
 
               <ProgressOverlay

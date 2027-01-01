@@ -114,6 +114,8 @@ export const SplitPdfTool: React.FC = () => {
       const base = stripExtension(file.name);
       const created: SplitOutput[] = [];
 
+      const usedNames = new Map<string, number>();
+
       for (let i = 0; i < groups.length; i++) {
         if (controller.signal.aborted) throw new Error('CANCELLED');
         const group = groups[i];
@@ -131,8 +133,12 @@ export const SplitPdfTool: React.FC = () => {
         const outBytes = await outDoc.save();
         const blob = new Blob([new Uint8Array(outBytes)], {type: 'application/pdf'});
         const pageLabel = group.length === 1 ? `p${group[0]}` : `p${group[0]}-${group[group.length - 1]}`;
+        const rawName = `${base}_${pageLabel}.pdf`;
+        const seen = usedNames.get(rawName) || 0;
+        usedNames.set(rawName, seen + 1);
+        const uniqueName = seen === 0 ? rawName : `${base}_${pageLabel}_${seen + 1}.pdf`;
         created.push({
-          name: `${base}_${pageLabel}.pdf`,
+          name: uniqueName,
           blob,
           pageLabel,
           pageCount: group.length,
@@ -162,19 +168,27 @@ export const SplitPdfTool: React.FC = () => {
 
   const handleDownloadAllZip = async () => {
     if (!file || outputs.length === 0) return;
-    const zip = new JSZip();
-    outputs.forEach((o) => zip.file(o.name, o.blob));
-    const zipBlob = await zip.generateAsync({type: 'blob'});
-    const zipName = `${stripExtension(file.name)}_split.zip`;
-    downloadBlob(zipBlob, zipName);
-    await addRecentFile({
-      name: zipName,
-      toolId: 'split-pdf',
-      mimeType: 'application/zip',
-      size: zipBlob.size,
-      pageCount: pageCount,
-      blob: zipBlob,
-    });
+    setError(null);
+    setProgress({active: true, value: 30, message: t.processing});
+    try {
+      const zip = new JSZip();
+      outputs.forEach((o) => zip.file(o.name, o.blob));
+      const zipBlob = await zip.generateAsync({type: 'blob'});
+      const zipName = `${stripExtension(file.name)}_split.zip`;
+      downloadBlob(zipBlob, zipName);
+      await addRecentFile({
+        name: zipName,
+        toolId: 'split-pdf',
+        mimeType: 'application/zip',
+        size: zipBlob.size,
+        pageCount: pageCount,
+        blob: zipBlob,
+      });
+    } catch {
+      setError(t.errGeneric);
+    } finally {
+      setProgress({active: false, value: 0, message: ''});
+    }
   };
 
   const resetAll = () => {

@@ -20,7 +20,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
   note,
   onReset,
 }) => {
-  const {t} = useApp();
+  const {t, language} = useApp();
 
   const savedBytes = originalSize ? originalSize - blob.size : 0;
   const savedPct = originalSize && savedBytes > 0 ? Math.round((savedBytes / originalSize) * 100) : 0;
@@ -34,7 +34,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
           className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#ECFDF5] dark:bg-[#0B2E24] border border-[#A7F3D0] dark:border-emerald-800/60 text-[#059669] dark:text-[#34D399] text-xs sm:text-sm font-bold shadow-xs"
         >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>✓ Conversion Completed! • PDF Ready</span>
+          <span>{language === 'hi' ? 'प्रक्रिया पूर्ण — आपकी फ़ाइल तैयार है!' : 'Done — Your file is ready!'}</span>
         </div>
       </div>
 
@@ -89,7 +89,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
             className="w-full min-h-[50px] px-5 rounded-full bg-[#5B3DF5] hover:bg-[#4F32E0] text-white text-sm font-bold shadow-md shadow-[#5B3DF5]/25 active:scale-[0.98] transition inline-flex items-center justify-center gap-2 whitespace-nowrap"
           >
             <Share2 className="w-4.5 h-4.5 shrink-0" />
-            <span>Save &amp; Share • सुरक्षित करें</span>
+            <span>{language === 'hi' ? 'सुरक्षित करें और शेयर करें' : 'Save & Share'}</span>
           </button>
 
           <div className="flex items-center gap-2.5">

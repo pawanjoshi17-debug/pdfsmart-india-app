@@ -1,9 +1,9 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {BookmarkPlus, ChevronLeft, ChevronRight, PenTool, RotateCcw, Trash2, Type, Upload} from 'lucide-react';
-import {PDFDocument} from 'pdf-lib';
+import {degrees, PDFDocument} from 'pdf-lib';
 import {useApp} from '../../context/AppContext';
-import {stripExtension, validateImageFile, validatePdfFile} from '../../lib/fileUtils';
-import {loadPdfDocument, PdfLoadError, renderPdfPageToDataUrl} from '../../lib/pdfjs';
+import {loadImageElement, stripExtension, validateImageFile, validatePdfFile} from '../../lib/fileUtils';
+import {getVisualPageSize, loadPdfDocument, PdfLoadError, renderPdfPageToDataUrl, visualRectToPdfDraw} from '../../lib/pdfjs';
 import {deleteSavedSignature, getSavedSignatures, saveSignatureToLocal} from '../../lib/storage';
 import {SavedSignature} from '../../types';
 import {FileDropzone} from '../common/FileDropzone';
@@ -14,7 +14,7 @@ import {ToolShell} from '../common/ToolShell';
 type SigTab = 'draw' | 'type' | 'upload';
 
 export const SignatureTool: React.FC = () => {
-  const {t, addRecentFile} = useApp();
+  const {t, language, addRecentFile} = useApp();
   const [sigTab, setSigTab] = useState<SigTab>('draw');
   const [inkColor, setInkColor] = useState('#0F172A');
   const [typedName, setTypedName] = useState('');
@@ -33,10 +33,17 @@ export const SignatureTool: React.FC = () => {
 
   const padRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
+  const draggingSigRef = useRef(false);
   const pdfBytesRef = useRef<ArrayBuffer | null>(null);
   const uploadSigRef = useRef<HTMLInputElement>(null);
 
-  // Render typed signature preview to transparent PNG
+  useEffect(() => {
+    return () => {
+      pdfBytesRef.current = null;
+    };
+  }, []);
+
+  // Render typed signature preview to transparent PNG (supports English + Devanagari)
   useEffect(() => {
     if (sigTab !== 'type' || !typedName.trim()) return;
     const c = document.createElement('canvas');
@@ -46,7 +53,7 @@ export const SignatureTool: React.FC = () => {
     if (!ctx) return;
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.fillStyle = inkColor;
-    ctx.font = 'italic 64px Georgia, "Times New Roman", serif';
+    ctx.font = 'italic 64px Georgia, "Noto Sans Devanagari", "Times New Roman", serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(typedName.trim(), c.width / 2, c.height / 2);
@@ -100,25 +107,50 @@ export const SignatureTool: React.FC = () => {
     setSigDataUrl(padRef.current.toDataURL('image/png'));
   };
 
-  const handleUploadSig = (files: FileList | null) => {
+  const handleUploadSig = async (files: FileList | null) => {
     if (!files || !files[0]) return;
-    const check = validateImageFile(files[0]);
+    const file = files[0];
+    const check = validateImageFile(file);
     if (!check.valid) {
       setError(t[check.errorKey as keyof typeof t] as string);
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => setSigDataUrl(String(reader.result));
-    reader.readAsDataURL(files[0]);
+    setError(null);
+    const tempUrl = URL.createObjectURL(file);
+    try {
+      // Re-encode any supported image format (PNG/JPG/WebP/BMP/GIF) to a compact PNG for pdf-lib & localStorage safety
+      const img = await loadImageElement(tempUrl);
+      const maxW = 800;
+      const scale = Math.min(1, maxW / Math.max(1, img.naturalWidth));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx = c.getContext('2d');
+      if (!ctx) throw new Error('Canvas unavailable');
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      setSigDataUrl(c.toDataURL('image/png'));
+    } catch {
+      setError(t.errInvalidImage);
+    } finally {
+      URL.revokeObjectURL(tempUrl);
+    }
   };
 
   const handleSaveSig = () => {
     if (!sigDataUrl) return;
-    const saved = saveSignatureToLocal({
+    const res = saveSignatureToLocal({
       name: typedName.trim() || `Signature ${savedSigs.length + 1}`,
       dataUrl: sigDataUrl,
     });
-    setSavedSigs((prev) => [saved, ...prev].slice(0, 8));
+    if (!res.saved) {
+      setError(
+        language === 'hi'
+          ? 'ब्राउज़र स्टोरेज भर गया है। कृपया पुराने हस्ताक्षर हटाकर दोबारा सहेजें।'
+          : 'Browser storage is full. Please delete an older saved signature and try again.',
+      );
+      return;
+    }
+    setSavedSigs((prev) => [res.item, ...prev].slice(0, 8));
   };
 
   const handleDeleteSig = (id: string) => {
@@ -156,17 +188,35 @@ export const SignatureTool: React.FC = () => {
   const changePage = async (next: number) => {
     if (!pdfBytesRef.current || next < 1 || next > pageCount) return;
     setTargetPage(next);
-    const doc = await loadPdfDocument(pdfBytesRef.current);
-    setPagePreview(await renderPdfPageToDataUrl(doc, next, 0.9));
-    await doc.destroy();
+    try {
+      const doc = await loadPdfDocument(pdfBytesRef.current);
+      setPagePreview(await renderPdfPageToDataUrl(doc, next, 0.9));
+      await doc.destroy();
+    } catch {
+      setError(t.errReadFailed);
+    }
   };
 
-  const placeSignatureOnPreview = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.buttons !== 1 && e.type === 'pointermove') return;
+  const updateSigPosFromEvent = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
     const y = Math.max(0.05, Math.min(0.95, (e.clientY - rect.top) / rect.height));
     setPos({x, y});
+  };
+
+  const onSigPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    draggingSigRef.current = true;
+    updateSigPosFromEvent(e);
+  };
+
+  const onSigPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingSigRef.current) return;
+    updateSigPosFromEvent(e);
+  };
+
+  const onSigPointerUp = () => {
+    draggingSigRef.current = false;
   };
 
   const handleApplySignature = async () => {
@@ -177,7 +227,8 @@ export const SignatureTool: React.FC = () => {
     try {
       const pdfDoc = await PDFDocument.load(pdfBytesRef.current);
       const page = pdfDoc.getPage(targetPage - 1);
-      const {width, height} = page.getSize();
+      const rawSize = page.getSize();
+      const visual = getVisualPageSize(page);
 
       const resp = await fetch(sigDataUrl);
       const sigBytes = new Uint8Array(await resp.arrayBuffer());
@@ -185,13 +236,20 @@ export const SignatureTool: React.FC = () => {
         ? await pdfDoc.embedJpg(sigBytes)
         : await pdfDoc.embedPng(sigBytes);
 
-      const drawW = (width * sigWidthPct) / 100;
+      const drawW = (visual.width * sigWidthPct) / 100;
       const drawH = (embedded.height / embedded.width) * drawW;
-      const pdfX = pos.x * width - drawW / 2;
-      // PDF coordinate y starts at bottom-left
-      const pdfY = (1 - pos.y) * height - drawH / 2;
+      const visX = pos.x * visual.width - drawW / 2;
+      // Visual PDF coordinate y starts at bottom-left
+      const visY = (1 - pos.y) * visual.height - drawH / 2;
 
-      page.drawImage(embedded, {x: pdfX, y: pdfY, width: drawW, height: drawH});
+      const mapped = visualRectToPdfDraw({x: visX, y: visY, width: drawW, height: drawH}, rawSize, visual.rotation);
+      page.drawImage(embedded, {
+        x: mapped.x,
+        y: mapped.y,
+        width: mapped.width,
+        height: mapped.height,
+        rotate: mapped.rotateDeg ? degrees(mapped.rotateDeg) : undefined,
+      });
 
       setProgress({active: true, value: 85, message: t.processing});
       const outBytes = await pdfDoc.save();
@@ -264,6 +322,7 @@ export const SignatureTool: React.FC = () => {
                   <button
                     key={c}
                     type="button"
+                    aria-label={c}
                     onClick={() => setInkColor(c)}
                     className={`w-7 h-7 rounded-full border-2 ${
                       inkColor === c ? 'border-slate-900 dark:border-white scale-110' : 'border-transparent'
@@ -336,7 +395,10 @@ export const SignatureTool: React.FC = () => {
                   ref={uploadSigRef}
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => handleUploadSig(e.target.files)}
+                  onChange={(e) => {
+                    void handleUploadSig(e.target.files);
+                    e.target.value = '';
+                  }}
                   className="hidden"
                 />
                 <button
@@ -344,7 +406,7 @@ export const SignatureTool: React.FC = () => {
                   onClick={() => uploadSigRef.current?.click()}
                   className="w-full min-h-[48px] rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
-                  {t.signature.tabUpload} (PNG / JPG)
+                  {t.signature.tabUpload} (PNG / JPG / WebP)
                 </button>
               </div>
             )}
@@ -400,6 +462,7 @@ export const SignatureTool: React.FC = () => {
                       <button
                         type="button"
                         disabled={targetPage <= 1}
+                        aria-label={language === 'hi' ? 'पिछला पेज' : 'Previous page'}
                         onClick={() => {
                           void changePage(targetPage - 1);
                         }}
@@ -413,6 +476,7 @@ export const SignatureTool: React.FC = () => {
                       <button
                         type="button"
                         disabled={targetPage >= pageCount}
+                        aria-label={language === 'hi' ? 'अगला पेज' : 'Next page'}
                         onClick={() => {
                           void changePage(targetPage + 1);
                         }}
@@ -424,9 +488,11 @@ export const SignatureTool: React.FC = () => {
                   )}
                   <button
                     type="button"
+                    aria-label={t.reset}
                     onClick={() => {
                       setPdfFile(null);
                       setPagePreview(null);
+                      pdfBytesRef.current = null;
                     }}
                     className="min-h-[36px] px-2.5 rounded-full text-xs text-[#6B638C] hover:bg-[#EFEAFF] dark:hover:bg-[#241E46]"
                   >
@@ -451,8 +517,10 @@ export const SignatureTool: React.FC = () => {
 
               <div className="flex justify-center bg-[#F8F6FF] dark:bg-[#120E24] border border-[#EAE4FF] dark:border-[#2B244E] rounded-2xl p-3 sm:p-4">
                 <div
-                  onPointerDown={placeSignatureOnPreview}
-                  onPointerMove={placeSignatureOnPreview}
+                  onPointerDown={onSigPointerDown}
+                  onPointerMove={onSigPointerMove}
+                  onPointerUp={onSigPointerUp}
+                  onPointerCancel={onSigPointerUp}
                   className="relative inline-block touch-none select-none cursor-move shadow-lavender-lg bg-white rounded-xl overflow-hidden"
                 >
                   {pagePreview && (
@@ -474,7 +542,7 @@ export const SignatureTool: React.FC = () => {
                     >
                       <span className="absolute -top-3 -right-2 px-2 py-0.5 rounded-full bg-[#5B3DF5] text-white text-[9px] font-bold inline-flex items-center gap-0.5 shadow-sm">
                         <PenTool className="w-2.5 h-2.5" />
-                        Edit
+                        {language === 'hi' ? 'बदलें' : 'Edit'}
                       </span>
                       <img src={sigDataUrl} alt="Placed signature" className="w-full h-auto block" />
                     </div>

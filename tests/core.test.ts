@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {formatBytes, parsePageRangeGroups, stripExtension, validateImageFile} from '../src/lib/fileUtils.ts';
+import {sanitizeFileName} from '../src/lib/storage.ts';
+import {getVisualPageSize, visualRectToPdfDraw} from '../src/lib/pdfGeometry.ts';
+import {TRANSLATIONS} from '../src/i18n/translations.ts';
+
+test('formatBytes formats zero, KB, MB cleanly', () => {
+  assert.equal(formatBytes(0), '0 B');
+  assert.equal(formatBytes(-10), '0 B');
+  assert.equal(formatBytes(512), '512 B');
+  assert.equal(formatBytes(1024), '1.0 KB');
+  assert.equal(formatBytes(1024 * 1024 * 2.5), '2.50 MB');
+});
+
+test('parsePageRangeGroups handles valid and invalid inputs', () => {
+  assert.deepEqual(parsePageRangeGroups('1-3, 5', 10), {groups: [[1, 2, 3], [5]]});
+  assert.equal(parsePageRangeGroups('', 10).error, 'empty');
+  assert.equal(parsePageRangeGroups('1-12', 10).error, 'invalid_range:1-12');
+  assert.equal(parsePageRangeGroups('5-2', 10).error, 'invalid_range:5-2');
+  assert.equal(parsePageRangeGroups('11', 10).error, 'out_of_range:11');
+  assert.equal(parsePageRangeGroups('abc', 10).error, 'invalid_syntax:abc');
+});
+
+test('stripExtension strips only the final extension', () => {
+  assert.equal(stripExtension('report.final.pdf'), 'report.final');
+  assert.equal(stripExtension('notes'), 'notes');
+});
+
+test('validateImageFile rejects empty and unsupported types', () => {
+  const empty = new File([], 'a.png', {type: 'image/png'});
+  assert.equal(validateImageFile(empty).errorKey, 'errEmptyFile');
+
+  const bad = new File(['hello'], 'doc.txt', {type: 'text/plain'});
+  assert.equal(validateImageFile(bad).errorKey, 'errInvalidImage');
+
+  const ok = new File(['bytes'], 'photo.webp', {type: 'image/webp'});
+  assert.equal(validateImageFile(ok).valid, true);
+});
+
+test('sanitizeFileName removes invalid path characters and preserves extension', () => {
+  assert.equal(sanitizeFileName('my:bad/file?.pdf', 'old.pdf'), 'mybadfile.pdf');
+  assert.equal(sanitizeFileName('renamed', 'old.pdf'), 'renamed.pdf');
+  assert.equal(sanitizeFileName('   ', 'fallback.pdf'), 'fallback.pdf');
+});
+
+test('getVisualPageSize swaps width and height for 90 and 270 degree rotations', () => {
+  const mock = (w: number, h: number, angle: number) => ({
+    getSize: () => ({width: w, height: h}),
+    getRotation: () => ({angle}),
+  });
+  assert.deepEqual(getVisualPageSize(mock(600, 800, 0)), {width: 600, height: 800, rotation: 0});
+  assert.deepEqual(getVisualPageSize(mock(600, 800, 90)), {width: 800, height: 600, rotation: 90});
+  assert.deepEqual(getVisualPageSize(mock(600, 800, 180)), {width: 600, height: 800, rotation: 180});
+  assert.deepEqual(getVisualPageSize(mock(600, 800, 270)), {width: 800, height: 600, rotation: 270});
+});
+
+test('visualRectToPdfDraw maps visual bottom-left origin correctly across rotations', () => {
+  const size = {width: 600, height: 800};
+  assert.deepEqual(visualRectToPdfDraw({x: 10, y: 20, width: 100, height: 50}, size, 0), {
+    x: 10,
+    y: 20,
+    width: 100,
+    height: 50,
+    rotateDeg: 0,
+  });
+  assert.deepEqual(visualRectToPdfDraw({x: 0, y: 0, width: 800, height: 600}, size, 90), {
+    x: 600,
+    y: 0,
+    width: 800,
+    height: 600,
+    rotateDeg: 90,
+  });
+  assert.deepEqual(visualRectToPdfDraw({x: 0, y: 0, width: 600, height: 800}, size, 180), {
+    x: 600,
+    y: 800,
+    width: 600,
+    height: 800,
+    rotateDeg: 180,
+  });
+  assert.deepEqual(visualRectToPdfDraw({x: 0, y: 0, width: 800, height: 600}, size, 270), {
+    x: 0,
+    y: 800,
+    width: 800,
+    height: 600,
+    rotateDeg: -90,
+  });
+});
+
+test('English and Hindi translation dictionaries share matching top-level keys', () => {
+  const enKeys = Object.keys(TRANSLATIONS.en).sort();
+  const hiKeys = Object.keys(TRANSLATIONS.hi).sort();
+  assert.deepEqual(enKeys, hiKeys);
+});

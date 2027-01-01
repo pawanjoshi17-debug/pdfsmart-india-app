@@ -144,6 +144,11 @@ export const DocumentScannerTool: React.FC = () => {
   const overlayRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraFallbackRef = useRef<HTMLInputElement>(null);
+  const sourceUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    sourceUrlRef.current = sourceUrl;
+  }, [sourceUrl]);
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -156,9 +161,8 @@ export const DocumentScannerTool: React.FC = () => {
   useEffect(() => {
     return () => {
       stopCamera();
-      if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+      if (sourceUrlRef.current) URL.revokeObjectURL(sourceUrlRef.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const startCamera = async () => {
@@ -519,8 +523,8 @@ export const DocumentScannerTool: React.FC = () => {
                   >
                     <polygon
                       points={corners.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')}
-                      fill="rgba(220,38,38,0.14)"
-                      stroke="#DC2626"
+                      fill="rgba(91,61,245,0.16)"
+                      stroke="#5B3DF5"
                       strokeWidth="0.7"
                     />
                   </svg>

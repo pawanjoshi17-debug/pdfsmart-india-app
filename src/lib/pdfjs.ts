@@ -114,15 +114,17 @@ export async function extractPdfPages(
     const page = await pdfDoc.getPage(p);
     const content = await page.getTextContent();
 
-    type PositionedItem = {str: string; x: number; y: number};
+    type PositionedItem = {str: string; x: number; y: number; width: number};
     const items: PositionedItem[] = [];
     for (const raw of content.items) {
       if ('str' in raw && typeof raw.str === 'string' && raw.str.length > 0) {
         const transform = Array.isArray(raw.transform) ? raw.transform : [1, 0, 0, 1, 0, 0];
+        const rawWidth = 'width' in raw && typeof raw.width === 'number' && raw.width > 0 ? raw.width : raw.str.length * 4.5;
         items.push({
           str: raw.str,
           x: Number(transform[4]) || 0,
           y: Number(transform[5]) || 0,
+          width: rawWidth,
         });
       }
     }
@@ -152,12 +154,12 @@ export async function extractPdfPages(
             const gap = part.x - prevX;
             if (gap > 22 && line && !line.endsWith(' | ')) {
               line += ' | ';
-            } else if (line && !line.endsWith(' ') && !piece.startsWith(' ')) {
+            } else if (gap > 1.5 && line && !line.endsWith(' ') && !piece.startsWith(' ')) {
               line += ' ';
             }
           }
           line += piece;
-          prevX = part.x + piece.length * 4.5;
+          prevX = part.x + part.width;
         }
         return line.replace(/[ \t]{2,}/g, ' ').trim();
       })
@@ -183,5 +185,7 @@ export async function extractPdfText(
   const chunks = pages.filter((p) => p.text).map((p) => `[Page ${p.pageNumber}]\n${p.text}`);
   return {text: chunks.join('\n\n'), scannedPages: pages.length};
 }
+
+export {getVisualPageSize, visualRectToPdfDraw} from './pdfGeometry';
 
 export {pdfjsLib};

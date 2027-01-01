@@ -36,8 +36,8 @@ export const SettingsScreen: React.FC = () => {
   const handleBillingAction = async (type: 'upgrade' | 'restore') => {
     const res =
       type === 'upgrade'
-        ? await playBillingAdapter.launchPurchaseFlow('pdfsmart_premium_monthly')
-        : await playBillingAdapter.restorePurchases();
+        ? await playBillingAdapter.launchPurchaseFlow('pdfsmart_premium_monthly', language)
+        : await playBillingAdapter.restorePurchases(language);
     setBillingMsg(res.message);
   };
 
@@ -297,83 +297,165 @@ export const SettingsScreen: React.FC = () => {
 
             <div className="mt-4 space-y-3 text-sm text-[#4C4370] dark:text-[#DDD6FE] leading-relaxed">
               {legalModal === 'privacy' && (
-                <>
-                  <p>
-                    <strong>Local-First Processing:</strong> PDFSmart India processes all 14 core PDF tools (merge,
-                    split, compress, convert, scan, OCR, watermark, annotate, sign, protect, unlock, passport photo)
-                    directly inside your browser.
-                  </p>
-                  <p>
-                    <strong>Optional AI Summary:</strong> Only when you explicitly trigger AI Document Summary is the
-                    extracted text sent over HTTPS to the server-side AI endpoint to generate your report. Original PDF
-                    files are never stored on our server.
-                  </p>
-                  <p>
-                    <strong>Local History Control:</strong> Recently created outputs, folders, and saved signatures are
-                    stored strictly in your browser&apos;s IndexedDB and localStorage so you can re-download or share
-                    them. You can delete individual items or clear all history anytime.
-                  </p>
-                  <p>
-                    <a
-                      href="/privacy.html"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[#5B3DF5] dark:text-[#A78BFA] font-bold underline"
-                    >
-                      Open standalone Privacy Policy page
-                    </a>
-                  </p>
-                </>
+                language === 'hi' ? (
+                  <>
+                    <p>
+                      <strong>लोकल-फर्स्ट प्रोसेसिंग:</strong> PDFSmart India के सभी 14 मुख्य PDF टूल (मर्ज, स्प्लिट,
+                      कम्प्रेस, कन्वर्ट, स्कैन, OCR, वॉटरमार्क, एनोटेट, साइन, प्रोटेक्ट, अनलॉक, पासपोर्ट फोटो) सीधे
+                      आपके ब्राउज़र में प्रोसेस होते हैं।
+                    </p>
+                    <p>
+                      <strong>वैकल्पिक AI सारांश और AI चैट:</strong> केवल तभी जब आप स्पष्ट रूप से सहमति देते हैं और AI
+                      दस्तावेज़ सारांश या PDF के साथ AI चैट का उपयोग करते हैं, निकाला गया टेक्स्ट HTTPS के माध्यम से
+                      सर्वर-साइड AI एंडपॉइंट पर भेजा जाता है। आपकी मूल PDF फ़ाइलें हमारे सर्वर पर कभी स्टोर नहीं होती हैं।
+                    </p>
+                    <p>
+                      <strong>स्थानीय इतिहास नियंत्रण:</strong> हाल ही में बनाई गई फ़ाइलें, फ़ोल्डर और सहेजे गए हस्ताक्षर
+                      केवल आपके ब्राउज़र के IndexedDB और localStorage में रखे जाते हैं। आप किसी भी आइटम को हटा सकते हैं या
+                      पूरा इतिहास कभी भी साफ़ कर सकते हैं।
+                    </p>
+                    <p>
+                      <a
+                        href="/privacy.html"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#5B3DF5] dark:text-[#A78BFA] font-bold underline"
+                      >
+                        पूर्ण गोपनीयता नीति पेज खोलें
+                      </a>
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      <strong>Local-First Processing:</strong> PDFSmart India processes all 14 core PDF tools (merge,
+                      split, compress, convert, scan, OCR, watermark, annotate, sign, protect, unlock, passport photo)
+                      directly inside your browser.
+                    </p>
+                    <p>
+                      <strong>Optional AI Summary &amp; AI Chat with PDF:</strong> Only when you explicitly grant
+                      consent and trigger AI Document Summary or AI Chat with PDF is the extracted text sent over HTTPS
+                      to the server-side AI endpoint. Original PDF files are never stored on our server.
+                    </p>
+                    <p>
+                      <strong>Local History Control:</strong> Recently created outputs, folders, and saved signatures
+                      are stored strictly in your browser&apos;s IndexedDB and localStorage so you can re-download or
+                      share them. You can delete individual items or clear all history anytime.
+                    </p>
+                    <p>
+                      <a
+                        href="/privacy.html"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#5B3DF5] dark:text-[#A78BFA] font-bold underline"
+                      >
+                        Open standalone Privacy Policy page
+                      </a>
+                    </p>
+                  </>
+                )
               )}
               {legalModal === 'terms' && (
-                <>
-                  <p>
-                    PDFSmart India is provided as a local document productivity utility. You retain full ownership and
-                    responsibility for all files processed with these tools.
-                  </p>
-                  <p>
-                    <strong>Authorized Use Only:</strong> The Unlock PDF tool must only be used on documents that you
-                    own or have explicit legal authorization to unlock using the valid password.
-                  </p>
-                  <p>
-                    <strong>Data Safety:</strong> Always keep backups of critical legal, financial, or identity
-                    documents before modifying or compressing them.
-                  </p>
-                  <p>
-                    <a
-                      href="/terms.html"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[#5B3DF5] dark:text-[#A78BFA] font-bold underline"
-                    >
-                      Open standalone Terms of Service page
-                    </a>
-                  </p>
-                </>
+                language === 'hi' ? (
+                  <>
+                    <p>
+                      PDFSmart India एक स्थानीय दस्तावेज़ उपयोगिता ऐप है। इन टूल्स से प्रोसेस की गई सभी फ़ाइलों का पूरा
+                      स्वामित्व और ज़िम्मेदारी आपकी होती है।
+                    </p>
+                    <p>
+                      <strong>केवल अधिकृत उपयोग:</strong> अनलॉक PDF टूल का उपयोग केवल उन्हीं दस्तावेज़ों पर करें जिनका
+                      स्वामित्व आपके पास है या जिन्हें सही पासवर्ड से अनलॉक करने की आपके पास कानूनी अनुमति है।
+                    </p>
+                    <p>
+                      <strong>डेटा सुरक्षा:</strong> महत्वपूर्ण कानूनी, वित्तीय या पहचान दस्तावेज़ों को बदलने या कम्प्रेस
+                      करने से पहले हमेशा उनका बैकअप सुरक्षित रखें।
+                    </p>
+                    <p>
+                      <a
+                        href="/terms.html"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#5B3DF5] dark:text-[#A78BFA] font-bold underline"
+                      >
+                        पूर्ण सेवा की शर्तें पेज खोलें
+                      </a>
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      PDFSmart India is provided as a local document productivity utility. You retain full ownership and
+                      responsibility for all files processed with these tools.
+                    </p>
+                    <p>
+                      <strong>Authorized Use Only:</strong> The Unlock PDF tool must only be used on documents that you
+                      own or have explicit legal authorization to unlock using the valid password.
+                    </p>
+                    <p>
+                      <strong>Data Safety:</strong> Always keep backups of critical legal, financial, or identity
+                      documents before modifying or compressing them.
+                    </p>
+                    <p>
+                      <a
+                        href="/terms.html"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#5B3DF5] dark:text-[#A78BFA] font-bold underline"
+                      >
+                        Open standalone Terms of Service page
+                      </a>
+                    </p>
+                  </>
+                )
               )}
               {legalModal === 'support' && (
-                <>
-                  <p>
-                    <strong>Need help with a PDF?</strong> Most errors occur when a file is password-locked, corrupted,
-                    or exceeds mobile browser memory (100 MB limit).
-                  </p>
-                  <p>
-                    For password-locked PDFs, unlock them first with your password using the Unlock PDF tool before
-                    merging, splitting, or compressing.
-                  </p>
-                  <p>
-                    Contact support:{' '}
-                    <a
-                      href="mailto:pawanjoshi17@gmail.com"
-                      className="text-[#5B3DF5] dark:text-[#A78BFA] font-bold underline"
-                    >
-                      pawanjoshi17@gmail.com
-                    </a>
-                  </p>
-                  <p>
-                    For Android TWA / Play Store packaging steps, see <code>twa/README.md</code> in the project.
-                  </p>
-                </>
+                language === 'hi' ? (
+                  <>
+                    <p>
+                      <strong>PDF में मदद चाहिए?</strong> ज़्यादातर त्रुटियाँ तब आती हैं जब फ़ाइल पासवर्ड-लॉक हो, खराब हो
+                      गई हो, या मोबाइल ब्राउज़र की मेमोरी सीमा (100 MB) से बड़ी हो।
+                    </p>
+                    <p>
+                      पासवर्ड-लॉक की गई PDF को मर्ज, स्प्लिट या कम्प्रेस करने से पहले अनलॉक PDF टूल से सही पासवर्ड डालकर
+                      अनलॉक करें।
+                    </p>
+                    <p>
+                      सहायता के लिए संपर्क करें:{' '}
+                      <a
+                        href="mailto:pawanjoshi17@gmail.com"
+                        className="text-[#5B3DF5] dark:text-[#A78BFA] font-bold underline"
+                      >
+                        pawanjoshi17@gmail.com
+                      </a>
+                    </p>
+                    <p>
+                      Android TWA / Play Store पैकेजिंग चरणों के लिए प्रोजेक्ट में <code>twa/README.md</code> देखें।
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      <strong>Need help with a PDF?</strong> Most errors occur when a file is password-locked,
+                      corrupted, or exceeds mobile browser memory (100 MB limit).
+                    </p>
+                    <p>
+                      For password-locked PDFs, unlock them first with your password using the Unlock PDF tool before
+                      merging, splitting, or compressing.
+                    </p>
+                    <p>
+                      Contact support:{' '}
+                      <a
+                        href="mailto:pawanjoshi17@gmail.com"
+                        className="text-[#5B3DF5] dark:text-[#A78BFA] font-bold underline"
+                      >
+                        pawanjoshi17@gmail.com
+                      </a>
+                    </p>
+                    <p>
+                      For Android TWA / Play Store packaging steps, see <code>twa/README.md</code> in the project.
+                    </p>
+                  </>
+                )
               )}
             </div>
 

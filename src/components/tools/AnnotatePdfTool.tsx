@@ -1,9 +1,9 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {ChevronLeft, ChevronRight, Highlighter, Pen, RotateCcw, Trash2, Type, Undo2} from 'lucide-react';
-import {PDFDocument} from 'pdf-lib';
+import {degrees, PDFDocument} from 'pdf-lib';
 import {useApp} from '../../context/AppContext';
 import {canvasToBlob, stripExtension, validatePdfFile} from '../../lib/fileUtils';
-import {loadPdfDocument, PdfLoadError, renderPdfPageToCanvas} from '../../lib/pdfjs';
+import {getVisualPageSize, loadPdfDocument, PdfLoadError, renderPdfPageToCanvas, visualRectToPdfDraw} from '../../lib/pdfjs';
 import {FileDropzone} from '../common/FileDropzone';
 import {ProgressOverlay} from '../common/ProgressOverlay';
 import {ResultCard} from '../common/ResultCard';
@@ -41,7 +41,7 @@ type PageAnnotation = TextAnnotation | HighlightAnnotation | StrokeAnnotation;
 const COLORS = ['#DC2626', '#0F172A', '#2563EB', '#16A34A', '#EAB308', '#EC4899'];
 
 export const AnnotatePdfTool: React.FC = () => {
-  const {t, addRecentFile} = useApp();
+  const {t, language, addRecentFile} = useApp();
   const [file, setFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
@@ -62,6 +62,12 @@ export const AnnotatePdfTool: React.FC = () => {
   const pdfBytesRef = useRef<ArrayBuffer | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    return () => {
+      pdfBytesRef.current = null;
+    };
+  }, []);
 
   const renderCurrentPageBg = async (bytes: ArrayBuffer, pageNum: number) => {
     const doc = await loadPdfDocument(bytes);
@@ -106,7 +112,11 @@ export const AnnotatePdfTool: React.FC = () => {
   const goToPage = async (next: number) => {
     if (!pdfBytesRef.current || next < 1 || next > pageCount) return;
     setCurrentPage(next);
-    await renderCurrentPageBg(pdfBytesRef.current, next);
+    try {
+      await renderCurrentPageBg(pdfBytesRef.current, next);
+    } catch {
+      setError(t.errReadFailed);
+    }
   };
 
   // Draw annotations on interactive overlay canvas
@@ -143,7 +153,7 @@ export const AnnotatePdfTool: React.FC = () => {
       } else if (ann.kind === 'text') {
         ctx.save();
         const pxSize = Math.max(12, (ann.fontSize / 1000) * w);
-        ctx.font = `600 ${pxSize}px "Plus Jakarta Sans", "Noto Sans Devanagari", sans-serif`;
+        ctx.font = `600 ${pxSize}px "Inter", "Noto Sans Devanagari", sans-serif`;
         ctx.fillStyle = ann.color;
         ctx.textBaseline = 'top';
         ctx.fillText(ann.text, ann.x * w, ann.y * h);
@@ -305,19 +315,31 @@ export const AnnotatePdfTool: React.FC = () => {
         });
 
         const page = pages[i];
-        const {width, height} = page.getSize();
+        const rawSize = page.getSize();
+        const visual = getVisualPageSize(page);
         // Render transparent high-res PNG overlay so Hindi/Unicode text + highlights + smooth curves embed faithfully
         const overlay = document.createElement('canvas');
         const scale = 2;
-        overlay.width = Math.max(1, Math.round(width * scale));
-        overlay.height = Math.max(1, Math.round(height * scale));
+        overlay.width = Math.max(1, Math.round(visual.width * scale));
+        overlay.height = Math.max(1, Math.round(visual.height * scale));
         const octx = overlay.getContext('2d');
         if (octx) {
           drawAnnotationsToContext(octx, overlay.width, overlay.height, anns);
           const pngBlob = await canvasToBlob(overlay, 'image/png', 1);
           const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
           const pngImg = await pdfDoc.embedPng(pngBytes);
-          page.drawImage(pngImg, {x: 0, y: 0, width, height});
+          const mapped = visualRectToPdfDraw(
+            {x: 0, y: 0, width: visual.width, height: visual.height},
+            rawSize,
+            visual.rotation,
+          );
+          page.drawImage(pngImg, {
+            x: mapped.x,
+            y: mapped.y,
+            width: mapped.width,
+            height: mapped.height,
+            rotate: mapped.rotateDeg ? degrees(mapped.rotateDeg) : undefined,
+          });
         }
       }
 
@@ -484,6 +506,7 @@ export const AnnotatePdfTool: React.FC = () => {
                 <button
                   type="button"
                   disabled={currentPage <= 1}
+                  aria-label={language === 'hi' ? 'पिछला पेज' : 'Previous page'}
                   onClick={() => {
                     void goToPage(currentPage - 1);
                   }}
@@ -497,6 +520,7 @@ export const AnnotatePdfTool: React.FC = () => {
                 <button
                   type="button"
                   disabled={currentPage >= pageCount}
+                  aria-label={language === 'hi' ? 'अगला पेज' : 'Next page'}
                   onClick={() => {
                     void goToPage(currentPage + 1);
                   }}

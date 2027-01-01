@@ -33,12 +33,16 @@ export const ImageToPdfTool: React.FC = () => {
   );
   const abortRef = useRef<AbortController | null>(null);
   const addInputRef = useRef<HTMLInputElement>(null);
+  const itemsRef = useRef<ImageItem[]>([]);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   useEffect(() => {
     return () => {
-      items.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+      itemsRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl));
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleAddFiles = (files: File[]) => {
@@ -310,7 +314,7 @@ export const ImageToPdfTool: React.FC = () => {
 
               {/* Crop Editor Panel if active */}
               {editingItem && (
-                <div className="rounded-2xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-[#1B1636] p-4 space-y-4">
+                <div className="rounded-2xl border border-[#DDD3FF] dark:border-[#3E3373] bg-white dark:bg-[#1B1636] p-4 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                       {t.img2pdf.crop}: {editingItem.file.name}
@@ -457,7 +461,7 @@ export const ImageToPdfTool: React.FC = () => {
                           aria-label={t.img2pdf.crop}
                           className={`min-h-[40px] min-w-[36px] rounded-lg flex items-center justify-center ${
                             editingCropId === item.id
-                              ? 'bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400'
+                              ? 'bg-[#EFEAFF] dark:bg-[#28204F] text-[#5B3DF5] dark:text-[#C4B5FD]'
                               : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                           }`}
                         >

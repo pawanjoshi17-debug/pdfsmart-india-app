@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Check, Copy, Download, FileText, RotateCcw} from 'lucide-react';
 import {createWorker, Worker} from 'tesseract.js';
 import {useApp} from '../../context/AppContext';
@@ -33,6 +33,16 @@ export const OcrTool: React.FC = () => {
 
   const workerRef = useRef<Worker | null>(null);
   const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      cancelledRef.current = true;
+      if (workerRef.current) {
+        void workerRef.current.terminate().catch(() => {});
+        workerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleSelectFile = async (files: File[]) => {
     const selected = files[0];
@@ -293,8 +303,6 @@ export const OcrTool: React.FC = () => {
                 />
               </div>
             )}
-
-            <p className="text-xs text-slate-500 dark:text-slate-400">{t.ocr.firstLoadNote}</p>
           </div>
 
           <ProgressOverlay
@@ -350,7 +358,7 @@ export const OcrTool: React.FC = () => {
                   value={extractedText}
                   onChange={(e) => setExtractedText(e.target.value)}
                   rows={10}
-                  className="w-full rounded-xl border border-[#EDE8FF] dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3.5 text-sm text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-red-600/30"
+                  className="w-full rounded-xl border border-[#EDE8FF] dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3.5 text-sm text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#5B3DF5]/30"
                 />
               ) : (
                 <p className="text-sm text-slate-500 dark:text-slate-400 py-4">{t.ocr.emptyResult}</p>

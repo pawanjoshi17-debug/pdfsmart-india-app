@@ -233,8 +233,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({mode, onSwitchTab}) => {
               id="quick-actions-heading"
               className="text-base sm:text-lg font-extrabold text-[#17132B] dark:text-white tracking-tight"
             >
-              Quick Tools{' '}
-              <span className="text-[#5B3DF5] dark:text-[#A78BFA] font-bold">• ज़रूरी टूल्स</span>
+              {language === 'hi' ? 'ज़रूरी टूल्स' : 'Quick Tools'}
             </h2>
             <button
               type="button"
@@ -248,8 +247,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({mode, onSwitchTab}) => {
           <div className="grid grid-cols-3 gap-3 sm:gap-4">
             {quickTools.map((tool) => {
               const quickLabel = QUICK_TOOL_LABELS[tool.id];
-              const enTitle = quickLabel?.en ?? t.tools[tool.id].title;
-              const hiSub = quickLabel?.hi ?? t.tools[tool.id].shortDesc;
+              const primaryTitle =
+                language === 'hi'
+                  ? (quickLabel?.hi ?? t.tools[tool.id].title)
+                  : (quickLabel?.en ?? t.tools[tool.id].title);
+              const secondarySub =
+                language === 'hi'
+                  ? (quickLabel?.en ?? t.tools[tool.id].shortDesc)
+                  : (quickLabel?.hi ?? t.tools[tool.id].shortDesc);
               return (
                 <button
                   key={tool.id}
@@ -269,10 +274,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({mode, onSwitchTab}) => {
                   </div>
                   <div className="min-w-0 w-full space-y-0.5">
                     <div className="text-[13px] sm:text-[15px] font-bold text-[#17132B] dark:text-white leading-tight truncate group-hover:text-[#5B3DF5] dark:group-hover:text-[#C4B5FD] transition-colors">
-                      {enTitle}
+                      {primaryTitle}
                     </div>
                     <p className="text-[11px] sm:text-xs font-medium text-[#6B638C] dark:text-[#A69DC9] truncate">
-                      {hiSub}
+                      {secondarySub}
                     </p>
                   </div>
                 </button>
@@ -484,6 +489,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({mode, onSwitchTab}) => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-[#F3F0FF] dark:border-[#272149]">
+                      {!file.blob && (
+                        <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 px-2.5 py-1 rounded-full">
+                          {language === 'hi'
+                            ? '20 MB से बड़ी फ़ाइल — स्थानीय कैश में सेव नहीं है'
+                            : 'Over 20 MB — not cached locally'}
+                        </span>
+                      )}
                       {file.blob && (
                         <button
                           type="button"

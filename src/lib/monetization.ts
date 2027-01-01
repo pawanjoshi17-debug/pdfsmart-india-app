@@ -20,8 +20,11 @@ export interface AdProviderAdapter {
 export interface BillingProviderAdapter {
   readonly isAvailable: boolean;
   getCurrentTier(): Promise<SubscriptionTier>;
-  launchPurchaseFlow(productId: string): Promise<{status: 'unavailable' | 'cancelled' | 'verified'; message: string}>;
-  restorePurchases(): Promise<{status: 'unavailable' | 'restored' | 'none'; message: string}>;
+  launchPurchaseFlow(
+    productId: string,
+    lang?: 'en' | 'hi',
+  ): Promise<{status: 'unavailable' | 'cancelled' | 'verified'; message: string}>;
+  restorePurchases(lang?: 'en' | 'hi'): Promise<{status: 'unavailable' | 'restored' | 'none'; message: string}>;
 }
 
 export const defaultMonetizationConfig: MonetizationConfig = {
@@ -52,17 +55,22 @@ export const playBillingAdapter: BillingProviderAdapter = {
   async getCurrentTier() {
     return 'free';
   },
-  async launchPurchaseFlow(_productId: string) {
+  async launchPurchaseFlow(_productId: string, lang: 'en' | 'hi' = 'en') {
     return {
       status: 'unavailable',
       message:
-        'Google Play Billing is only active in the packaged Android Play Store build. All core tools are currently available to use locally in your browser.',
+        lang === 'hi'
+          ? 'Google Play Billing केवल पैक किए गए Android Play Store ऐप में उपलब्ध है। अभी सभी मुख्य टूल्स आपके ब्राउज़र में लोकली उपलब्ध हैं।'
+          : 'Google Play Billing is only active in the packaged Android Play Store build. All core tools are currently available to use locally in your browser.',
     };
   },
-  async restorePurchases() {
+  async restorePurchases(lang: 'en' | 'hi' = 'en') {
     return {
       status: 'unavailable',
-      message: 'Purchase restoration requires an active Google Play Store Android installation.',
+      message:
+        lang === 'hi'
+          ? 'खरीदारी पुनर्स्थापित करने के लिए सक्रिय Google Play Store Android ऐप आवश्यक है।'
+          : 'Purchase restoration requires an active Google Play Store Android installation.',
     };
   },
 };

@@ -50,6 +50,8 @@ interface AppContextValue {
   pendingAiChatFile: File | null;
   openAiChatWithFile: (file?: File) => void;
   clearPendingAiChatFile: () => void;
+  sharedNotice: {kind: 'error' | 'empty'; text: string} | null;
+  clearSharedNotice: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -66,6 +68,9 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
   const [folders, setFolders] = useState<string[]>(() => getSavedFolders());
   const [pendingAiFile, setPendingAiFile] = useState<File | null>(null);
   const [pendingAiChatFile, setPendingAiChatFile] = useState<File | null>(null);
+  const [sharedNotice, setSharedNotice] = useState<{kind: 'error' | 'empty'; text: string} | null>(null);
+
+  const clearSharedNotice = useCallback(() => setSharedNotice(null), []);
 
   const setLanguage = useCallback((lang: Language) => {
     setLangState(lang);
@@ -78,8 +83,16 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
     setStoredTheme(mode);
   }, []);
 
+  const clearToolHash = () => {
+    if (window.location.hash.startsWith('#tool/')) {
+      const cleanUrl = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', cleanUrl);
+    }
+  };
+
   const setActiveTab = useCallback((tab: MainTab) => {
     setActiveTool(null);
+    clearToolHash();
     setActiveTabState(tab);
     window.scrollTo({top: 0, behavior: 'instant' as ScrollBehavior});
   }, []);
@@ -108,6 +121,7 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
     setPendingAiFile(file);
     setAiModeState('summary');
     setActiveTool(null);
+    clearToolHash();
     setActiveTabState('ai-summary');
     window.scrollTo({top: 0, behavior: 'instant' as ScrollBehavior});
   }, []);
@@ -122,6 +136,7 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
     }
     setAiModeState('chat');
     setActiveTool(null);
+    clearToolHash();
     setActiveTabState('ai-summary');
     window.scrollTo({top: 0, behavior: 'instant' as ScrollBehavior});
   }, []);
@@ -137,10 +152,10 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
       const dark = theme === 'dark' || (theme === 'system' && media.matches);
       setResolvedDark(dark);
       document.documentElement.classList.toggle('dark', dark);
-      const themeMeta = document.querySelector('meta[name="theme-color"]');
-      if (themeMeta) {
-        themeMeta.setAttribute('content', dark ? '#0E0B1A' : '#5B3DF5');
-      }
+      const themeMetas = document.querySelectorAll('meta[name="theme-color"]');
+      themeMetas.forEach((meta) => {
+        meta.setAttribute('content', dark ? '#0E0B1A' : '#5B3DF5');
+      });
     };
     apply();
     media.addEventListener('change', apply);
@@ -193,7 +208,44 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
   // Consume files shared from Android share sheet via sw-share-target.js (local IndexedDB only)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('shared') !== '1' || typeof indexedDB === 'undefined') {
+    const sharedStatus = params.get('shared');
+    if (!sharedStatus) {
+      return;
+    }
+
+    const cleanSharedParam = () => {
+      params.delete('shared');
+      const nextQuery = params.toString();
+      const cleanUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+      window.history.replaceState(null, '', cleanUrl);
+    };
+
+    if (sharedStatus === 'empty') {
+      setSharedNotice({
+        kind: 'empty',
+        text:
+          language === 'hi'
+            ? 'शेयर की गई कोई मान्य फ़ाइल नहीं मिली। कृपया PDF या इमेज शेयर करें।'
+            : 'No valid shared file was found. Please share a PDF or image file.',
+      });
+      cleanSharedParam();
+      return;
+    }
+
+    if (sharedStatus === 'error') {
+      setSharedNotice({
+        kind: 'error',
+        text:
+          language === 'hi'
+            ? 'शेयर की गई फ़ाइल प्राप्त नहीं हो सकी। कृपया ऐप खोलकर फ़ाइल सीधे चुनें।'
+            : 'Could not receive the shared file. Please open the app and select the file directly.',
+      });
+      cleanSharedParam();
+      return;
+    }
+
+    if (sharedStatus !== '1' || typeof indexedDB === 'undefined') {
+      cleanSharedParam();
       return;
     }
 
@@ -249,12 +301,17 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
         }
         db.close();
       } catch {
-        // Ignore unavailable inbox storage
+        if (!cancelled) {
+          setSharedNotice({
+            kind: 'error',
+            text:
+              language === 'hi'
+                ? 'शेयर की गई फ़ाइल पढ़ने में समस्या आई। कृपया फ़ाइल सीधे चुनें।'
+                : 'Unable to read the shared file from local storage. Please pick it directly.',
+          });
+        }
       } finally {
-        params.delete('shared');
-        const nextQuery = params.toString();
-        const cleanUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
-        window.history.replaceState(null, '', cleanUrl);
+        cleanSharedParam();
       }
     };
 
@@ -262,7 +319,7 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [language]);
 
   // Android / browser hardware back button support for active tools
   useEffect(() => {
@@ -355,6 +412,8 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
         pendingAiChatFile,
         openAiChatWithFile,
         clearPendingAiChatFile,
+        sharedNotice,
+        clearSharedNotice,
       }}
     >
       {children}

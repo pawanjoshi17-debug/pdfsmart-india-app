@@ -114,10 +114,14 @@ export const AiChatScreen: React.FC = () => {
   const chatEndRef = useRef<HTMLDivElement>(null);
   const consentCardRef = useRef<HTMLDivElement>(null);
   const previewCardRef = useRef<HTMLDivElement>(null);
+  const docsCountRef = useRef(0);
+  const chatInputRef = useRef<HTMLTextAreaElement>(null);
+  const [mascotFailed, setMascotFailed] = useState(false);
 
   const activeDoc = docs.find((d) => d.id === activeDocId) ?? docs[0] ?? null;
   const totalWords = docs.reduce((sum, d) => sum + d.wordCount, 0);
   const hasScannedDoc = docs.some((d) => d.scannedPagesCount > 0 && !d.ocrApplied);
+  docsCountRef.current = docs.length;
 
   // Always release temporary PDF buffers from memory when leaving the session
   useEffect(() => {
@@ -162,7 +166,7 @@ export const AiChatScreen: React.FC = () => {
       setError(null);
       setStatusNotice(null);
 
-      if (!replaceId && docs.length >= MAX_UPLOADED_PDFS) {
+      if (!replaceId && docsCountRef.current >= MAX_UPLOADED_PDFS) {
         setError(t.aiChat.maxDocsHint);
         return;
       }
@@ -210,10 +214,19 @@ export const AiChatScreen: React.FC = () => {
         setPendingPasswordPdf(null);
         setPdfPassword('');
 
+        if (pageCount > 100) {
+          setStatusNotice(
+            language === 'hi'
+              ? `"${file.name}" में ${pageCount} पेज हैं। पहले 100 पेजों का टेक्स्ट पढ़ा गया है।`
+              : `"${file.name}" has ${pageCount} pages. Text from the first 100 pages was indexed for AI Chat.`,
+          );
+        }
+
         setDocs((prev) => {
           if (replaceId) {
             return prev.map((d) => (d.id === replaceId ? newDoc : d));
           }
+          docsCountRef.current = prev.length + 1;
           return [...prev, newDoc];
         });
         setActiveDocId(docId);
@@ -246,7 +259,7 @@ export const AiChatScreen: React.FC = () => {
         setExtractingText(null);
       }
     },
-    [docs.length, ensureWelcomeMessage, t],
+    [ensureWelcomeMessage, language, t],
   );
 
   // Handle PDF handed off from Recent Files / Files screen
@@ -624,7 +637,7 @@ export const AiChatScreen: React.FC = () => {
             </button>
             <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#17132B] dark:text-white truncate leading-tight">
-                AI PDF Assistant <span className="text-[#5B3DF5] dark:text-[#A78BFA]">• AI चैट</span>
+                {language === 'hi' ? 'AI PDF सहायक — AI चैट' : 'AI PDF Assistant — Chat'}
               </h1>
               {activeDoc ? (
                 <div className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EFEAFF] dark:bg-[#28204F] text-[11px] font-semibold text-[#5B3DF5] dark:text-[#DDD6FE] max-w-full">
@@ -935,7 +948,7 @@ export const AiChatScreen: React.FC = () => {
                             }}
                             title={t.aiChat.replacePdf}
                             aria-label={t.aiChat.replacePdf}
-                            className="min-h-[36px] min-w-[36px] rounded-xl text-neutral-500 hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-200/70 dark:hover:bg-neutral-800 flex items-center justify-center"
+                            className="min-h-[36px] min-w-[36px] rounded-xl text-[#6B638C] hover:text-[#17132B] dark:hover:text-white hover:bg-[#EFEAFF] dark:hover:bg-[#28204F] flex items-center justify-center"
                           >
                             <RefreshCw className="w-4 h-4" />
                           </button>
@@ -958,7 +971,7 @@ export const AiChatScreen: React.FC = () => {
               {/* PDF Visual Preview (always visible on desktop, toggleable on mobile) */}
               {activeDoc?.previewUrl && (
                 <div className={`${showPreview ? 'block' : 'hidden lg:block'} space-y-3 pt-1`}>
-                  <div className="rounded-2xl bg-[#F6F7F4] dark:bg-[#0B0D10] border border-neutral-200/70 dark:border-neutral-800 p-3 flex items-center justify-center">
+                  <div className="rounded-2xl bg-[#F8F6FF] dark:bg-[#120E24] border border-[#EAE4FF] dark:border-[#2B244E] p-3 flex items-center justify-center">
                     <img
                       src={activeDoc.previewUrl}
                       alt={`${activeDoc.name} page ${activeDoc.previewPage}`}
@@ -968,7 +981,7 @@ export const AiChatScreen: React.FC = () => {
 
                   {activeDoc.pageCount > 1 && (
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-neutral-600 dark:text-neutral-400 truncate">
+                      <span className="text-xs font-semibold text-[#6B638C] dark:text-[#A69DC9] truncate">
                         {activeDoc.name}
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
@@ -978,8 +991,8 @@ export const AiChatScreen: React.FC = () => {
                           onClick={() => {
                             void handleChangePreviewPage(activeDoc.id, activeDoc.previewPage - 1);
                           }}
-                          aria-label="Previous page"
-                          className="min-h-[38px] min-w-[38px] rounded-xl border border-neutral-200 dark:border-neutral-700 flex items-center justify-center disabled:opacity-30"
+                          aria-label={language === 'hi' ? 'पिछला पेज' : 'Previous page'}
+                          className="min-h-[38px] min-w-[38px] rounded-xl border border-[#E6E0FA] dark:border-[#352C63] flex items-center justify-center disabled:opacity-30"
                         >
                           <ChevronLeft className="w-4 h-4" />
                         </button>
@@ -992,8 +1005,8 @@ export const AiChatScreen: React.FC = () => {
                           onClick={() => {
                             void handleChangePreviewPage(activeDoc.id, activeDoc.previewPage + 1);
                           }}
-                          aria-label="Next page"
-                          className="min-h-[38px] min-w-[38px] rounded-xl border border-neutral-200 dark:border-neutral-700 flex items-center justify-center disabled:opacity-30"
+                          aria-label={language === 'hi' ? 'अगला पेज' : 'Next page'}
+                          className="min-h-[38px] min-w-[38px] rounded-xl border border-[#E6E0FA] dark:border-[#352C63] flex items-center justify-center disabled:opacity-30"
                         >
                           <ChevronRight className="w-4 h-4" />
                         </button>
@@ -1145,13 +1158,18 @@ export const AiChatScreen: React.FC = () => {
                       className={`flex items-start gap-2.5 ${isUser ? 'justify-end' : 'justify-start'}`}
                     >
                       {!isUser && (
-                        <div className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-br from-[#7C3AED] to-[#5B3DF5] p-0.5 shrink-0 mt-1 shadow-sm">
-                          <img
-                            src={MASCOT_THUMB}
-                            alt="AI"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover rounded-full"
-                          />
+                        <div className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-br from-[#7C3AED] to-[#5B3DF5] p-0.5 shrink-0 mt-1 shadow-sm flex items-center justify-center">
+                          {mascotFailed ? (
+                            <Sparkles className="w-4 h-4 text-white" />
+                          ) : (
+                            <img
+                              src={MASCOT_THUMB}
+                              alt="AI"
+                              referrerPolicy="no-referrer"
+                              onError={() => setMascotFailed(true)}
+                              className="w-full h-full object-cover rounded-full"
+                            />
+                          )}
                         </div>
                       )}
 
@@ -1241,7 +1259,7 @@ export const AiChatScreen: React.FC = () => {
 
                         {/* Large PDF Chunking Note */}
                         {!isUser && msg.chunkedNote && (
-                          <p className="text-[11px] text-neutral-500 dark:text-neutral-400 flex items-center gap-1.5">
+                          <p className="text-[11px] text-[#6B638C] dark:text-[#A69DC9] flex items-center gap-1.5">
                             <Info className="w-3.5 h-3.5 shrink-0" />
                             <span>
                               {t.aiChat.pagesAnalyzedNote} ({msg.chunkedNote.pagesAnalyzed}/{msg.chunkedNote.totalPages})
@@ -1257,7 +1275,7 @@ export const AiChatScreen: React.FC = () => {
                               onClick={() => {
                                 void handleCopyMessage(msg);
                               }}
-                              className="min-h-[34px] px-2.5 rounded-xl text-xs font-bold text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-neutral-800 inline-flex items-center gap-1.5 transition"
+                              className="min-h-[34px] px-2.5 rounded-xl text-xs font-bold text-[#6B638C] dark:text-[#A69DC9] hover:bg-[#EFEAFF] dark:hover:bg-[#28204F] inline-flex items-center gap-1.5 transition"
                             >
                               {copiedId === msg.id ? (
                                 <>
@@ -1276,8 +1294,8 @@ export const AiChatScreen: React.FC = () => {
 
                         {/* Suggested Follow-up Questions */}
                         {!isUser && msg.followUpQuestions && msg.followUpQuestions.length > 0 && (
-                          <div className="pt-2 border-t border-neutral-200/70 dark:border-neutral-800 space-y-2">
-                            <p className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
+                          <div className="pt-2 border-t border-[#EAE4FF] dark:border-[#2B244E] space-y-2">
+                            <p className="text-[11px] font-bold text-[#6B638C] dark:text-[#A69DC9]">
                               {t.aiChat.followUpsHeading}
                             </p>
                             <div className="flex flex-col gap-1.5">
@@ -1289,7 +1307,7 @@ export const AiChatScreen: React.FC = () => {
                                   onClick={() => {
                                     void handleSendMessage(fq);
                                   }}
-                                  className="text-left min-h-[38px] px-3 py-2 rounded-xl bg-white dark:bg-[#14171D] border border-neutral-200 dark:border-neutral-700 hover:border-lime-500 text-xs font-semibold text-neutral-800 dark:text-neutral-200 transition disabled:opacity-50"
+                                  className="text-left min-h-[38px] px-3 py-2 rounded-xl bg-white dark:bg-[#1B1636] border border-[#E6E0FA] dark:border-[#352C63] hover:border-[#5B3DF5] text-xs font-semibold text-[#17132B] dark:text-[#EDE9FE] transition disabled:opacity-50"
                                 >
                                   {fq}
                                 </button>
@@ -1329,13 +1347,18 @@ export const AiChatScreen: React.FC = () => {
                 {/* Typing & Processing Indicator */}
                 {sending && (
                   <div className="flex items-start gap-2.5">
-                    <div className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-br from-[#7C3AED] to-[#5B3DF5] p-0.5 shrink-0 mt-1">
-                      <img
-                        src={MASCOT_THUMB}
-                        alt="AI"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover rounded-full"
-                      />
+                    <div className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-br from-[#7C3AED] to-[#5B3DF5] p-0.5 shrink-0 mt-1 flex items-center justify-center">
+                      {mascotFailed ? (
+                        <Sparkles className="w-4 h-4 text-white" />
+                      ) : (
+                        <img
+                          src={MASCOT_THUMB}
+                          alt="AI"
+                          referrerPolicy="no-referrer"
+                          onError={() => setMascotFailed(true)}
+                          className="w-full h-full object-cover rounded-full"
+                        />
+                      )}
                     </div>
                     <div className="rounded-2xl rounded-tl-md bg-[#F8F6FF] dark:bg-[#120E24] border border-[#EAE4FF] dark:border-[#2B244E] px-4 py-3 flex items-center gap-3">
                       <div className="flex items-center gap-1" aria-hidden="true">
@@ -1358,17 +1381,28 @@ export const AiChatScreen: React.FC = () => {
                 onSubmit={(e) => {
                   e.preventDefault();
                   void handleSendMessage();
+                  if (chatInputRef.current) {
+                    chatInputRef.current.style.height = 'auto';
+                  }
                 }}
                 className="p-3 sm:p-4 border-t border-[#F0ECFF] dark:border-[#29224E] bg-[#F8F6FF]/85 dark:bg-[#141026]/85"
               >
                 <div className="flex items-end gap-2">
                   <textarea
+                    ref={chatInputRef}
                     value={input}
-                    onChange={(e) => setInput(e.target.value)}
+                    onChange={(e) => {
+                      setInput(e.target.value);
+                      e.target.style.height = 'auto';
+                      e.target.style.height = `${Math.min(e.target.scrollHeight, 128)}px`;
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
                         void handleSendMessage();
+                        if (chatInputRef.current) {
+                          chatInputRef.current.style.height = 'auto';
+                        }
                       }
                     }}
                     rows={1}

@@ -8,7 +8,7 @@ interface PWAInstallButtonProps {
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({compact = false}) => {
-  const {t} = useApp();
+  const {t, language} = useApp();
   const {isInstallable, isInstalled, isIOS, install} = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
@@ -66,9 +66,19 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({compact = fal
                 </button>
               </div>
               <ol className="mt-3 space-y-2 text-sm text-[#544B7A] dark:text-[#DDD6FE] list-decimal pl-5">
-                <li>Tap the Share icon in the Safari browser toolbar.</li>
-                <li>Scroll down and select Add to Home Screen.</li>
-                <li>Tap Add to launch PDFSmart India like a standalone app.</li>
+                {language === 'hi' ? (
+                  <>
+                    <li>Safari ब्राउज़र टूलबार में Share आइकन पर टैप करें।</li>
+                    <li>नीचे स्क्रॉल करें और &ldquo;Add to Home Screen&rdquo; चुनें।</li>
+                    <li>PDFSmart India को ऐप की तरह चलाने के लिए Add पर टैप करें।</li>
+                  </>
+                ) : (
+                  <>
+                    <li>Tap the Share icon in the Safari browser toolbar.</li>
+                    <li>Scroll down and select Add to Home Screen.</li>
+                    <li>Tap Add to launch PDFSmart India like a standalone app.</li>
+                  </>
+                )}
               </ol>
               <button
                 type="button"
@@ -88,7 +98,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({compact = fal
 
   return (
     <p className="text-xs text-slate-500 dark:text-slate-400">
-      Open this app in Chrome on Android or Edge/Chrome on Desktop and use the browser menu (&ldquo;Install app&rdquo; / &ldquo;Add to Home screen&rdquo;) to install.
+      {language === 'hi'
+        ? 'इस ऐप को Android में Chrome या डेस्कटॉप में Edge/Chrome में खोलें और ब्राउज़र मेनू (“Install app” / “Add to Home screen”) से इंस्टॉल करें।'
+        : 'Open this app in Chrome on Android or Edge/Chrome on Desktop and use the browser menu (“Install app” / “Add to Home screen”) to install.'}
     </p>
   );
 };

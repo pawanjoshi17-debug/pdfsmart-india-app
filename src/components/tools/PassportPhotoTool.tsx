@@ -99,7 +99,7 @@ function applyBackdropReplacement(
 }
 
 export const PassportPhotoTool: React.FC = () => {
-  const {t, addRecentFile} = useApp();
+  const {t, language, addRecentFile} = useApp();
   const [sourceUrl, setSourceUrl] = useState<string | null>(null);
   const [preset, setPreset] = useState<PhotoPreset>('india');
   const [customW, setCustomW] = useState(35);
@@ -112,6 +112,7 @@ export const PassportPhotoTool: React.FC = () => {
   const [sheetSize, setSheetSize] = useState<SheetChoice>('4x6');
   const [copies, setCopies] = useState(8);
   const [cutGuides, setCutGuides] = useState(true);
+  const [fitNotice, setFitNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -143,7 +144,7 @@ export const PassportPhotoTool: React.FC = () => {
     setOffsetY(0);
   };
 
-  // Render single passport photo & print sheet previews live at 300 DPI math
+  // Render single passport photo & print sheet previews live at 300 DPI math (debounced for smooth slider drag)
   useEffect(() => {
     if (!sourceUrl) return;
     let cancelled = false;
@@ -200,6 +201,16 @@ export const PassportPhotoTool: React.FC = () => {
         const maxFit = cols * rows;
         const count = Math.min(copies, maxFit);
 
+        if (copies > maxFit) {
+          setFitNotice(
+            language === 'hi'
+              ? `इस शीट (${sheetSize.toUpperCase()}) पर अधिकतम ${maxFit} फ़ोटो फिट होते हैं। ज़्यादा कॉपी के लिए A4 शीट चुनें।`
+              : `Up to ${maxFit} photos fit on ${sheetSize.toUpperCase()} paper at this size. Choose A4 sheet for more copies.`,
+          );
+        } else {
+          setFitNotice(null);
+        }
+
         const actualCols = Math.min(cols, count);
         const actualRows = Math.ceil(count / actualCols);
         const gridW = actualCols * singleW + (actualCols - 1) * gapPx;
@@ -225,11 +236,15 @@ export const PassportPhotoTool: React.FC = () => {
       }
     };
 
-    void renderAll();
+    const timer = window.setTimeout(() => {
+      void renderAll();
+    }, bg !== 'original' ? 120 : 16);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [sourceUrl, widthMm, heightMm, bg, tolerance, zoom, offsetX, offsetY, sheetSize, copies, cutGuides, t.errInvalidImage]);
+  }, [sourceUrl, widthMm, heightMm, bg, tolerance, zoom, offsetX, offsetY, sheetSize, copies, cutGuides, language, t.errInvalidImage]);
 
   const handleDownloadPdfSheet = async () => {
     const sheetCanvas = sheetCanvasRef.current;
@@ -266,19 +281,27 @@ export const PassportPhotoTool: React.FC = () => {
   const handleDownloadJpg = async (kind: 'sheet' | 'single') => {
     const canvas = kind === 'sheet' ? sheetCanvasRef.current : singleCanvasRef.current;
     if (!canvas) return;
-    const blob = await canvasToBlob(canvas, 'image/jpeg', 0.95);
-    const fileName =
-      kind === 'sheet'
-        ? `PDFSmart_PassportSheet_${sheetSize}.jpg`
-        : `PDFSmart_Passport_${widthMm}x${heightMm}mm.jpg`;
-    downloadBlob(blob, fileName);
-    await addRecentFile({
-      name: fileName,
-      toolId: 'passport-photo',
-      mimeType: 'image/jpeg',
-      size: blob.size,
-      blob,
-    });
+    setBusy(true);
+    setError(null);
+    try {
+      const blob = await canvasToBlob(canvas, 'image/jpeg', 0.95);
+      const fileName =
+        kind === 'sheet'
+          ? `PDFSmart_PassportSheet_${sheetSize}.jpg`
+          : `PDFSmart_Passport_${widthMm}x${heightMm}mm.jpg`;
+      downloadBlob(blob, fileName);
+      await addRecentFile({
+        name: fileName,
+        toolId: 'passport-photo',
+        mimeType: 'image/jpeg',
+        size: blob.size,
+        blob,
+      });
+    } catch {
+      setError(t.errGeneric);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -418,7 +441,7 @@ export const PassportPhotoTool: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <span className="block text-[11px] text-slate-500">Horizontal</span>
+                  <span className="block text-[11px] text-slate-500">{language === 'hi' ? 'क्षैतिज (X)' : 'Horizontal'}</span>
                   <input
                     type="range"
                     min={-40}
@@ -429,7 +452,7 @@ export const PassportPhotoTool: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <span className="block text-[11px] text-slate-500">Vertical</span>
+                  <span className="block text-[11px] text-slate-500">{language === 'hi' ? 'लंबवत (Y)' : 'Vertical'}</span>
                   <input
                     type="range"
                     min={-40}
@@ -486,6 +509,12 @@ export const PassportPhotoTool: React.FC = () => {
                 </div>
               </div>
 
+              {fitNotice && (
+                <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-xl px-3 py-2">
+                  {fitNotice}
+                </p>
+              )}
+
               <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
@@ -504,7 +533,7 @@ export const PassportPhotoTool: React.FC = () => {
                 onClick={() => {
                   void handleDownloadPdfSheet();
                 }}
-                className="w-full min-h-[46px] rounded-xl bg-[#5B3DF5] text-white text-sm font-bold hover:bg-[#4F32E0] inline-flex items-center justify-center gap-2"
+                className="w-full min-h-[46px] rounded-xl bg-[#5B3DF5] text-white text-sm font-bold hover:bg-[#4F32E0] inline-flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <Download className="w-4 h-4" />
                 <span>{t.passport.downloadPdfSheet}</span>
@@ -512,19 +541,21 @@ export const PassportPhotoTool: React.FC = () => {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => {
                     void handleDownloadJpg('sheet');
                   }}
-                  className="min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200"
+                  className="min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 disabled:opacity-50"
                 >
                   {t.passport.downloadJpgSheet}
                 </button>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => {
                     void handleDownloadJpg('single');
                   }}
-                  className="min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200"
+                  className="min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 disabled:opacity-50"
                 >
                   {t.passport.downloadSinglePhoto}
                 </button>

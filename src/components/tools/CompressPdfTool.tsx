@@ -21,7 +21,7 @@ interface CompressionResult {
 }
 
 export const CompressPdfTool: React.FC = () => {
-  const {t, addRecentFile} = useApp();
+  const {t, language, addRecentFile} = useApp();
   const [file, setFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState(0);
   const [preset, setPreset] = useState<CompressionPreset>('balanced');
@@ -228,8 +228,8 @@ export const CompressPdfTool: React.FC = () => {
                   }}
                   className={`text-left rounded-2xl border p-4 transition ${
                     active
-                      ? 'border-[#5B3DF5] bg-red-50/50 dark:bg-red-950/30'
-                      : 'border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] hover:border-slate-300 dark:hover:border-slate-700'
+                      ? 'border-[#5B3DF5] bg-[#EFEAFF]/70 dark:bg-[#28204F]/70'
+                      : 'border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] hover:border-[#C4B5FD] dark:hover:border-[#43377A]'
                   }`}
                 >
                   <p className="text-sm font-bold text-slate-900 dark:text-white">{opt.title}</p>
@@ -238,6 +238,14 @@ export const CompressPdfTool: React.FC = () => {
               );
             })}
           </div>
+
+          {preset !== 'lossless' && (
+            <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-xl px-3.5 py-2.5">
+              {language === 'hi'
+                ? 'नोट: Balanced और Maximum मोड पेजों को compressed images के रूप में सेव करते हैं (selectable text कम/हट सकता है)। टेक्स्ट और लिंक सुरक्षित रखने के लिए Lossless चुनें।'
+                : 'Note: Balanced and Maximum presets convert pages to compressed images (selectable text and links will not be preserved). Use Lossless to keep text and vector quality.'}
+            </p>
+          )}
 
           <ProgressOverlay
             active={progress.active}

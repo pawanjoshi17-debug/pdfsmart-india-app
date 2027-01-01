@@ -51,11 +51,24 @@ npm run dev
 # Type-check with TypeScript
 npm run lint
 
+# Run unit tests
+npm test
+
 # Build production bundle (outputs dist/ with PWA manifest and service worker)
 npm run build
 
+# Bundle Express server to server.js (used by Dockerfile)
+npm run build:server
+
 # Preview production build
 npm run preview
+```
+
+To run in production using Docker (exposes port `8080`, pass `GEMINI_API_KEY` at runtime for optional AI Summary / AI Chat):
+
+```bash
+docker build -t pdfsmart-india .
+docker run -p 8080:8080 -e GEMINI_API_KEY="your-key" pdfsmart-india
 ```
 
 ---

@@ -10,7 +10,7 @@ import {ResultCard} from '../common/ResultCard';
 import {ToolShell} from '../common/ToolShell';
 
 export const ProtectPdfTool: React.FC = () => {
-  const {t, addRecentFile} = useApp();
+  const {t, language, addRecentFile} = useApp();
   const [file, setFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState(0);
   const [password, setPassword] = useState('');
@@ -61,6 +61,15 @@ export const ProtectPdfTool: React.FC = () => {
     return {label: t.protect.strengthWeak, color: 'text-red-600 dark:text-red-400'};
   };
 
+  const generateOwnerSecret = () => {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    return `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+  };
+
   const handleProtect = async () => {
     if (!file) return;
     setError(null);
@@ -95,7 +104,7 @@ export const ProtectPdfTool: React.FC = () => {
         compress: true,
         encryption: {
           userPassword: password,
-          ownerPassword: `${password}_owner_${Date.now().toString(36)}`,
+          ownerPassword: generateOwnerSecret(),
           userPermissions: perms,
         },
       });
@@ -177,7 +186,7 @@ export const ProtectPdfTool: React.FC = () => {
         <>
           <div className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <FileText className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
+              <FileText className="w-5 h-5 text-[#5B3DF5] dark:text-[#A78BFA] shrink-0" />
               <div className="min-w-0">
                 <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{file.name}</p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -215,7 +224,7 @@ export const ProtectPdfTool: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowPassword((s) => !s)}
-                  aria-label="Toggle password visibility"
+                  aria-label={language === 'hi' ? 'पासवर्ड दिखाएँ/छुपाएँ' : 'Toggle password visibility'}
                   className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-500"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -259,6 +268,11 @@ export const ProtectPdfTool: React.FC = () => {
             </div>
 
             <p className="text-xs text-slate-500 dark:text-slate-400">{t.protect.localEncryptNote}</p>
+            <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-xl px-3.5 py-2.5">
+              {language === 'hi'
+                ? 'नोट: ब्राउज़र-आधारित एन्क्रिप्शन सभी पेजों को उच्च-गुणवत्ता वाली इमेज में बदलकर लॉक करता है (मूल selectable text/links محفوظ नहीं रहते)।'
+                : 'Note: Client-side encryption locks pages as high-resolution images inside the PDF, so original selectable text and hyperlinks are not preserved.'}
+            </p>
           </div>
 
           <ProgressOverlay

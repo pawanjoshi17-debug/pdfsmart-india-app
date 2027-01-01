@@ -10,6 +10,7 @@ import {
   Download,
   Eye,
   FileText,
+  KeyRound,
   Languages,
   Loader2,
   MessageSquareText,
@@ -56,41 +57,63 @@ async function buildSummaryReportPdf(
     importantInfo: string;
     keywords: string;
   },
-): Promise<Blob> {
+): Promise<{blob: Blob; pageCount: number}> {
   const width = 1240;
   const height = 1754; // A4 @ 150 DPI
   const pad = 80;
   const maxTextW = width - pad * 2;
+  const maxY = height - 96;
+  const canvases: HTMLCanvasElement[] = [];
 
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d', {alpha: false});
-  if (!ctx) throw new Error('Canvas unavailable');
+  const createPageCanvas = (isFirst: boolean) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d', {alpha: false});
+    if (!ctx) throw new Error('Canvas unavailable');
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
 
-  // Royal Purple Header band
-  ctx.fillStyle = '#17132B';
-  ctx.fillRect(0, 0, width, 175);
-  ctx.fillStyle = '#5B3DF5';
-  ctx.fillRect(0, 175, width, 10);
+    if (isFirst) {
+      ctx.fillStyle = '#17132B';
+      ctx.fillRect(0, 0, width, 175);
+      ctx.fillStyle = '#5B3DF5';
+      ctx.fillRect(0, 175, width, 10);
 
-  ctx.fillStyle = '#C4B5FD';
-  ctx.font = '700 24px "Inter", "Noto Sans Devanagari", sans-serif';
-  ctx.fillText('PDFSmart India · AI Document Summary Report', pad, 62);
+      ctx.fillStyle = '#C4B5FD';
+      ctx.font = '700 24px "Inter", "Noto Sans Devanagari", sans-serif';
+      ctx.fillText('PDFSmart India · AI Document Summary Report', pad, 62);
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 34px "Inter", "Noto Sans Devanagari", sans-serif';
-  const headerTitle = report.title.length > 52 ? `${report.title.slice(0, 52)}...` : report.title;
-  ctx.fillText(headerTitle, pad, 114);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 34px "Inter", "Noto Sans Devanagari", sans-serif';
+      const headerTitle = report.title.length > 52 ? `${report.title.slice(0, 52)}...` : report.title;
+      ctx.fillText(headerTitle, pad, 114);
 
-  ctx.fillStyle = '#DDD6FE';
-  ctx.font = '500 20px "Inter", "Noto Sans Devanagari", sans-serif';
-  ctx.fillText(`${report.documentType}  ·  ${sourceFileName}  ·  ${new Date().toLocaleDateString()}`, pad, 152);
+      ctx.fillStyle = '#DDD6FE';
+      ctx.font = '500 20px "Inter", "Noto Sans Devanagari", sans-serif';
+      ctx.fillText(`${report.documentType}  ·  ${sourceFileName}  ·  ${new Date().toLocaleDateString()}`, pad, 152);
+    } else {
+      ctx.fillStyle = '#5B3DF5';
+      ctx.fillRect(0, 0, width, 10);
+      ctx.fillStyle = '#6B638C';
+      ctx.font = '600 18px "Inter", "Noto Sans Devanagari", sans-serif';
+      ctx.fillText(`PDFSmart India · ${report.title.slice(0, 48)}`, pad, 52);
+    }
 
+    canvases.push(canvas);
+    return ctx;
+  };
+
+  let ctx = createPageCanvas(true);
   let y = 235;
+
+  const ensureSpace = (needed: number) => {
+    if (y + needed > maxY) {
+      ctx = createPageCanvas(false);
+      y = 105;
+    }
+  };
 
   const drawWrapped = (text: string, font: string, color: string, lineHeight: number, indent = 0) => {
     ctx.font = font;
@@ -102,7 +125,9 @@ async function buildSummaryReportPdf(
     for (const word of words) {
       const test = line ? `${line} ${word}` : word;
       if (ctx.measureText(test).width > limitW && line) {
-        if (y > height - 90) return;
+        ensureSpace(lineHeight);
+        ctx.font = font;
+        ctx.fillStyle = color;
         ctx.fillText(line, pad + indent, y);
         y += lineHeight;
         line = word;
@@ -110,14 +135,17 @@ async function buildSummaryReportPdf(
         line = test;
       }
     }
-    if (line && y <= height - 90) {
+    if (line) {
+      ensureSpace(lineHeight);
+      ctx.font = font;
+      ctx.fillStyle = color;
       ctx.fillText(line, pad + indent, y);
       y += lineHeight;
     }
   };
 
   const drawSectionHeading = (title: string) => {
-    if (y > height - 140) return;
+    ensureSpace(88);
     y += 14;
     ctx.fillStyle = '#5B3DF5';
     ctx.font = '800 24px "Inter", "Noto Sans Devanagari", sans-serif';
@@ -163,25 +191,29 @@ async function buildSummaryReportPdf(
     );
   }
 
-  ctx.fillStyle = '#6B638C';
-  ctx.font = '500 18px "Inter", sans-serif';
-  ctx.fillText('Generated with PDFSmart India — All-in-One PDF Workspace', pad, height - 42);
-
-  const jpgBlob = await canvasToBlob(canvas, 'image/jpeg', 0.92);
-  const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
   const pdfDoc = await PDFDocument.create();
-  const page = pdfDoc.addPage([595.28, 841.89]);
-  const embedded = await pdfDoc.embedJpg(jpgBytes);
-  page.drawImage(embedded, {x: 0, y: 0, width: 595.28, height: 841.89});
+  for (let i = 0; i < canvases.length; i++) {
+    const c = canvases[i];
+    const cctx = c.getContext('2d');
+    if (cctx) {
+      cctx.fillStyle = '#6B638C';
+      cctx.font = '500 18px "Inter", sans-serif';
+      cctx.fillText(`Generated with PDFSmart India — Page ${i + 1} of ${canvases.length}`, pad, height - 42);
+    }
+    const jpgBlob = await canvasToBlob(c, 'image/jpeg', 0.92);
+    const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
+    const page = pdfDoc.addPage([595.28, 841.89]);
+    const embedded = await pdfDoc.embedJpg(jpgBytes);
+    page.drawImage(embedded, {x: 0, y: 0, width: 595.28, height: 841.89});
+  }
   const pdfBytes = await pdfDoc.save();
-  return new Blob([new Uint8Array(pdfBytes)], {type: 'application/pdf'});
+  return {blob: new Blob([new Uint8Array(pdfBytes)], {type: 'application/pdf'}), pageCount: canvases.length};
 }
 
 export const AiSummaryScreen: React.FC = () => {
   const {
     t,
     language,
-    setLanguage,
     setActiveTab,
     addRecentFile,
     folders,
@@ -201,8 +233,15 @@ export const AiSummaryScreen: React.FC = () => {
   const [pasteMode, setPasteMode] = useState(false);
   const [needsOcr, setNeedsOcr] = useState(false);
   const [ocrRunning, setOcrRunning] = useState(false);
+  const [ocrLang, setOcrLang] = useState<'eng' | 'hin' | 'eng+hin'>(language === 'hi' ? 'eng+hin' : 'eng');
   const [analyzing, setAnalyzing] = useState(false);
   const [report, setReport] = useState<AiSummaryReport | null>(null);
+  const [reportLang, setReportLang] = useState<Language>(language);
+  const [truncatedWarning, setTruncatedWarning] = useState<string | null>(null);
+  const [consentGranted, setConsentGranted] = useState(false);
+  const [highlightConsent, setHighlightConsent] = useState(false);
+  const [pendingPasswordPdf, setPendingPasswordPdf] = useState<{file: File; bytes: ArrayBuffer} | null>(null);
+  const [pdfPassword, setPdfPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
 
@@ -219,42 +258,76 @@ export const AiSummaryScreen: React.FC = () => {
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const pdfBytesRef = useRef<ArrayBuffer | null>(null);
+  const pdfPasswordRef = useRef<string | undefined>(undefined);
+  const ocrCancelledRef = useRef(false);
+  const consentCardRef = useRef<HTMLDivElement>(null);
 
-  const loadPdfForSummary = async (selected: File) => {
+  useEffect(() => {
+    return () => {
+      ocrCancelledRef.current = true;
+      pdfBytesRef.current = null;
+      pdfPasswordRef.current = undefined;
+    };
+  }, []);
+
+  const loadPdfForSummary = async (selected: File, existingBytes?: ArrayBuffer, password?: string) => {
     setError(null);
     setReport(null);
     setNeedsOcr(false);
     setSavedNotice(null);
+    setTruncatedWarning(null);
     setPasteMode(false);
 
-    const check = await validatePdfFile(selected);
-    if (!check.valid) {
-      setError(t[check.errorKey as keyof typeof t] as string);
-      return;
+    if (!existingBytes) {
+      const check = await validatePdfFile(selected);
+      if (!check.valid) {
+        setError(t[check.errorKey as keyof typeof t] as string);
+        return;
+      }
     }
 
     try {
-      const bytes = await selected.arrayBuffer();
-      const doc = await loadPdfDocument(bytes);
+      const bytes = existingBytes ?? (await selected.arrayBuffer());
+      const doc = await loadPdfDocument(bytes, password);
       const count = doc.numPages;
       const thumb = await renderPdfPageToDataUrl(doc, 1, 1.0);
       const {text} = await extractPdfText(doc, 25);
       await doc.destroy();
 
       pdfBytesRef.current = bytes;
+      pdfPasswordRef.current = password;
+      setPendingPasswordPdf(null);
+      setPdfPassword('');
       setFile(selected);
       setPageCount(count);
       setPreviewPage(1);
       setPreviewUrl(thumb);
       setExtractedText(text);
       setNeedsOcr(text.trim().length < 25);
+      if (count > 25) {
+        setTruncatedWarning(
+          language === 'hi'
+            ? `इस PDF में ${count} पेज हैं। AI सारांश के लिए पहले 25 पेजों का टेक्स्ट पढ़ा गया है।`
+            : `This PDF has ${count} pages. Text from the first 25 pages was extracted for AI Summary.`,
+        );
+      }
     } catch (err) {
       if (err instanceof PdfLoadError && err.kind === 'password_required') {
-        setError(t.errEncryptedPdf);
+        const bytes = existingBytes ?? (await selected.arrayBuffer());
+        setPendingPasswordPdf({file: selected, bytes});
+        setError(null);
+      } else if (err instanceof PdfLoadError && err.kind === 'incorrect_password') {
+        setError(t.errWrongPassword);
       } else {
         setError(t.errCorruptedPdf);
       }
     }
+  };
+
+  const handleSubmitPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingPasswordPdf || !pdfPassword.trim()) return;
+    await loadPdfForSummary(pendingPasswordPdf.file, pendingPasswordPdf.bytes, pdfPassword);
   };
 
   useEffect(() => {
@@ -269,9 +342,13 @@ export const AiSummaryScreen: React.FC = () => {
   const changePreviewPage = async (nextPage: number) => {
     if (!pdfBytesRef.current || nextPage < 1 || nextPage > pageCount) return;
     setPreviewPage(nextPage);
-    const doc = await loadPdfDocument(pdfBytesRef.current);
-    setPreviewUrl(await renderPdfPageToDataUrl(doc, nextPage, 1.0));
-    await doc.destroy();
+    try {
+      const doc = await loadPdfDocument(pdfBytesRef.current, pdfPasswordRef.current);
+      setPreviewUrl(await renderPdfPageToDataUrl(doc, nextPage, 1.0));
+      await doc.destroy();
+    } catch {
+      setError(t.errReadFailed);
+    }
   };
 
   const openFullPdfViewer = async () => {
@@ -285,7 +362,7 @@ export const AiSummaryScreen: React.FC = () => {
     setModalPage(previewPage);
     setModalLoading(true);
     try {
-      const doc = await loadPdfDocument(pdfBytesRef.current);
+      const doc = await loadPdfDocument(pdfBytesRef.current, pdfPasswordRef.current);
       setModalPageUrl(await renderPdfPageToDataUrl(doc, previewPage, 1.45));
       await doc.destroy();
     } catch {
@@ -300,9 +377,11 @@ export const AiSummaryScreen: React.FC = () => {
     setModalPage(nextPage);
     setModalLoading(true);
     try {
-      const doc = await loadPdfDocument(pdfBytesRef.current);
+      const doc = await loadPdfDocument(pdfBytesRef.current, pdfPasswordRef.current);
       setModalPageUrl(await renderPdfPageToDataUrl(doc, nextPage, 1.45));
       await doc.destroy();
+    } catch {
+      setError(t.errReadFailed);
     } finally {
       setModalLoading(false);
     }
@@ -310,14 +389,16 @@ export const AiSummaryScreen: React.FC = () => {
 
   const handleRunLocalOcr = async () => {
     if (!pdfBytesRef.current) return;
+    ocrCancelledRef.current = false;
     setOcrRunning(true);
     setError(null);
     try {
-      const doc = await loadPdfDocument(pdfBytesRef.current);
-      const worker = await createWorker(language === 'hi' ? 'eng+hin' : 'eng');
-      const pagesToOcr = Math.min(doc.numPages, 3);
+      const doc = await loadPdfDocument(pdfBytesRef.current, pdfPasswordRef.current);
+      const worker = await createWorker(ocrLang);
+      const pagesToOcr = Math.min(doc.numPages, 8);
       const chunks: string[] = [];
       for (let p = 1; p <= pagesToOcr; p++) {
+        if (ocrCancelledRef.current) break;
         const {canvas} = await renderPdfPageToCanvas(doc, p, 1.8);
         const {data} = await worker.recognize(canvas);
         if (data.text?.trim()) {
@@ -326,6 +407,10 @@ export const AiSummaryScreen: React.FC = () => {
       }
       await worker.terminate();
       await doc.destroy();
+      if (ocrCancelledRef.current) {
+        setError(t.errCancelled);
+        return;
+      }
       const combined = chunks.join('\n\n');
       setExtractedText(combined);
       setNeedsOcr(combined.trim().length < 20);
@@ -349,25 +434,30 @@ export const AiSummaryScreen: React.FC = () => {
       );
       return;
     }
+    if (!consentGranted) {
+      setHighlightConsent(true);
+      setError(t.aiChat.consentRequiredAlert);
+      consentCardRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      return;
+    }
     const text = extractedText.trim();
     if (text.length < 15) {
       setError(t.aiSummary.noTextLayer);
       return;
     }
-    if (overrideLang && overrideLang !== language) {
-      setLanguage(overrideLang);
-    }
     setError(null);
     setSavedNotice(null);
+    setHighlightConsent(false);
     setAnalyzing(true);
     try {
       const res = await fetch('/api/ai-summary', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          text: text.slice(0, 60000),
+          text: text.slice(0, 55000),
           fileName: file?.name || 'Document_Notes.pdf',
           language: targetLang,
+          consentGranted: true,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -376,6 +466,14 @@ export const AiSummaryScreen: React.FC = () => {
         return;
       }
       setReport(data as AiSummaryReport);
+      setReportLang(targetLang);
+      if (data.meta?.truncated) {
+        setTruncatedWarning(
+          targetLang === 'hi'
+            ? 'दस्तावेज़ का टेक्स्ट बड़ा होने के कारण पहले 55,000 अक्षरों का विश्लेषण किया गया है।'
+            : 'Document text exceeded the single-request limit; the first 55,000 characters were analyzed.',
+        );
+      }
     } catch {
       setError(t.errGeneric);
     } finally {
@@ -383,17 +481,17 @@ export const AiSummaryScreen: React.FC = () => {
     }
   };
 
-  const buildReportBlob = async (): Promise<{blob: Blob; name: string} | null> => {
+  const buildReportBlob = async (): Promise<{blob: Blob; name: string; pageCount: number} | null> => {
     if (!report) return null;
     const srcName = file ? file.name : 'Notes.pdf';
-    const blob = await buildSummaryReportPdf(report, srcName, {
+    const built = await buildSummaryReportPdf(report, srcName, {
       summary: t.aiSummary.summaryHeading,
       keyPoints: t.aiSummary.keyPointsHeading,
       importantInfo: t.aiSummary.importantInfoHeading,
       keywords: t.aiSummary.keywordsHeading,
     });
     const name = `${stripExtension(srcName)}_AI_Summary.pdf`;
-    return {blob, name};
+    return {blob: built.blob, name, pageCount: built.pageCount};
   };
 
   const handleDownloadReport = async () => {
@@ -406,7 +504,7 @@ export const AiSummaryScreen: React.FC = () => {
         toolId: 'ai-summary',
         mimeType: 'application/pdf',
         size: built.blob.size,
-        pageCount: 1,
+        pageCount: built.pageCount,
         blob: built.blob,
       });
     } catch {
@@ -438,7 +536,7 @@ export const AiSummaryScreen: React.FC = () => {
         toolId: 'ai-summary',
         mimeType: 'application/pdf',
         size: built.blob.size,
-        pageCount: 1,
+        pageCount: built.pageCount,
         folder: targetFolder,
         blob: built.blob,
       });
@@ -478,6 +576,7 @@ export const AiSummaryScreen: React.FC = () => {
   };
 
   const resetAll = () => {
+    ocrCancelledRef.current = true;
     setFile(null);
     setPageCount(0);
     setPreviewUrl(null);
@@ -485,10 +584,16 @@ export const AiSummaryScreen: React.FC = () => {
     setPasteMode(false);
     setNeedsOcr(false);
     setReport(null);
+    setTruncatedWarning(null);
+    setConsentGranted(false);
+    setHighlightConsent(false);
+    setPendingPasswordPdf(null);
+    setPdfPassword('');
     setError(null);
     setSavedNotice(null);
     setShowFullPdfModal(false);
     pdfBytesRef.current = null;
+    pdfPasswordRef.current = undefined;
   };
 
   const wordCount = extractedText.trim() ? extractedText.trim().split(/\s+/).length : 0;
@@ -509,7 +614,7 @@ export const AiSummaryScreen: React.FC = () => {
             </button>
             <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#17132B] dark:text-white truncate leading-tight">
-                AI PDF Assistant <span className="text-[#5B3DF5] dark:text-[#A78BFA]">• AI समरी</span>
+                {language === 'hi' ? 'AI PDF सहायक — AI समरी' : 'AI PDF Assistant — Summary'}
               </h1>
               {file ? (
                 <div className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EFEAFF] dark:bg-[#28204F] text-[11px] font-semibold text-[#5B3DF5] dark:text-[#DDD6FE] max-w-full">
@@ -586,6 +691,26 @@ export const AiSummaryScreen: React.FC = () => {
         </div>
       )}
 
+      {truncatedWarning && (
+        <div
+          role="status"
+          className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/35 px-4 py-3 flex items-start justify-between gap-2.5 text-xs sm:text-sm text-amber-950 dark:text-amber-200"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <span>{truncatedWarning}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTruncatedWarning(null)}
+            aria-label={t.close}
+            className="p-1 rounded-full hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"
@@ -604,6 +729,57 @@ export const AiSummaryScreen: React.FC = () => {
           <Check className="w-4 h-4 shrink-0" />
           <span>{savedNotice}</span>
         </div>
+      )}
+
+      {pendingPasswordPdf && (
+        <form
+          onSubmit={(e) => {
+            void handleSubmitPassword(e);
+          }}
+          className="rounded-2xl border border-[#DDD3FF] dark:border-[#3E3373] bg-white dark:bg-[#1B1636] p-5 shadow-lavender space-y-3.5"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#EFEAFF] dark:bg-[#28204F] text-[#5B3DF5] dark:text-[#A78BFA] flex items-center justify-center shrink-0">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-[#17132B] dark:text-white">{t.aiChat.passwordTitle}</h2>
+                <p className="text-sm text-[#6B638C] dark:text-[#A69DC9] mt-0.5">
+                  {pendingPasswordPdf.file.name} — {t.aiChat.passwordDesc}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPendingPasswordPdf(null);
+                setPdfPassword('');
+              }}
+              aria-label={t.cancel}
+              className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#6B638C] hover:bg-[#EFEAFF] dark:hover:bg-[#241E46]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="password"
+              value={pdfPassword}
+              onChange={(e) => setPdfPassword(e.target.value)}
+              placeholder={t.aiChat.passwordPlaceholder}
+              className="flex-1 min-h-[46px] px-4 rounded-2xl border border-[#E6E0FA] dark:border-[#352C63] bg-[#F8F6FF] dark:bg-[#120E24] text-sm text-[#17132B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#5B3DF5]/30"
+              autoFocus
+            />
+            <button
+              type="submit"
+              disabled={!pdfPassword.trim()}
+              className="min-h-[46px] px-5 rounded-full bg-[#5B3DF5] hover:bg-[#4F32E0] text-white text-sm font-bold disabled:opacity-40 whitespace-nowrap shadow-sm shadow-[#5B3DF5]/25"
+            >
+              {t.aiChat.unlockAndRead}
+            </button>
+          </div>
+        </form>
       )}
 
       {/* Upload or Paste Entry */}
@@ -666,7 +842,7 @@ export const AiSummaryScreen: React.FC = () => {
                         onClick={() => {
                           void changePreviewPage(previewPage - 1);
                         }}
-                        aria-label="Previous page"
+                        aria-label={language === 'hi' ? 'पिछला पेज' : 'Previous page'}
                         className="min-h-[36px] min-w-[36px] rounded-full border border-[#E6E0FA] dark:border-[#352C63] flex items-center justify-center disabled:opacity-30 text-[#4C4370] dark:text-[#DDD6FE]"
                       >
                         <ChevronLeft className="w-4 h-4" />
@@ -680,7 +856,7 @@ export const AiSummaryScreen: React.FC = () => {
                         onClick={() => {
                           void changePreviewPage(previewPage + 1);
                         }}
-                        aria-label="Next page"
+                        aria-label={language === 'hi' ? 'अगला पेज' : 'Next page'}
                         className="min-h-[36px] min-w-[36px] rounded-full border border-[#E6E0FA] dark:border-[#352C63] flex items-center justify-center disabled:opacity-30 text-[#4C4370] dark:text-[#DDD6FE]"
                       >
                         <ChevronRight className="w-4 h-4" />
@@ -698,17 +874,53 @@ export const AiSummaryScreen: React.FC = () => {
                     <p className="text-xs text-amber-950 dark:text-amber-200 leading-relaxed">
                       {t.aiSummary.noTextLayer}
                     </p>
-                    <button
-                      type="button"
-                      disabled={ocrRunning}
-                      onClick={() => {
-                        void handleRunLocalOcr();
-                      }}
-                      className="w-full min-h-[42px] px-4 rounded-full bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 inline-flex items-center justify-center gap-2 disabled:opacity-50"
-                    >
-                      {ocrRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <ScanText className="w-4 h-4" />}
-                      <span>{ocrRunning ? t.processing : t.aiSummary.runLocalOcr}</span>
-                    </button>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          {id: 'eng', label: t.ocr.langEng},
+                          {id: 'hin', label: t.ocr.langHin},
+                          {id: 'eng+hin', label: t.ocr.langBoth},
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={ocrRunning}
+                          onClick={() => setOcrLang(opt.id)}
+                          className={`min-h-[36px] px-2 rounded-full text-[11px] font-bold border transition whitespace-nowrap ${
+                            ocrLang === opt.id
+                              ? 'bg-[#5B3DF5] text-white border-[#5B3DF5]'
+                              : 'bg-white dark:bg-[#1B1636] text-[#4C4370] dark:text-[#DDD6FE] border-amber-200 dark:border-[#352C63]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={ocrRunning}
+                        onClick={() => {
+                          void handleRunLocalOcr();
+                        }}
+                        className="flex-1 min-h-[42px] px-4 rounded-full bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                      >
+                        {ocrRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <ScanText className="w-4 h-4" />}
+                        <span>{ocrRunning ? t.processing : t.aiSummary.runLocalOcr}</span>
+                      </button>
+                      {ocrRunning && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            ocrCancelledRef.current = true;
+                          }}
+                          className="min-h-[42px] px-3.5 rounded-full border border-amber-300 dark:border-amber-800 text-xs font-bold text-amber-900 dark:text-amber-200"
+                        >
+                          {t.cancel}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -727,9 +939,37 @@ export const AiSummaryScreen: React.FC = () => {
               </div>
             )}
 
-            <div className="rounded-2xl bg-[#F8F6FF] dark:bg-[#120E24] border border-[#EAE4FF] dark:border-[#2B244E] p-3 flex items-start gap-2.5 text-xs text-[#544B7A] dark:text-[#C4B5FD]">
-              <ShieldCheck className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5" />
-              <span className="leading-relaxed">{t.aiSummary.consentNote}</span>
+            <div
+              ref={consentCardRef}
+              className={`rounded-2xl border p-3.5 space-y-2.5 transition ${
+                consentGranted
+                  ? 'border-[#A7F3D0] dark:border-emerald-900/60 bg-[#ECFDF5] dark:bg-[#0B2E24]/70'
+                  : highlightConsent
+                    ? 'border-[#5B3DF5] bg-[#EFEAFF] dark:bg-[#28204F] ring-2 ring-[#5B3DF5]/30'
+                    : 'bg-[#F8F6FF] dark:bg-[#120E24] border-[#EAE4FF] dark:border-[#2B244E]'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 text-xs text-[#544B7A] dark:text-[#C4B5FD]">
+                <ShieldCheck className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5" />
+                <span className="leading-relaxed">{t.aiSummary.consentNote}</span>
+              </div>
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={consentGranted}
+                  onChange={(e) => {
+                    setConsentGranted(e.target.checked);
+                    if (e.target.checked) {
+                      setHighlightConsent(false);
+                      setError(null);
+                    }
+                  }}
+                  className="mt-0.5 w-4 h-4 rounded accent-[#5B3DF5] shrink-0"
+                />
+                <span className="text-xs font-bold text-[#17132B] dark:text-white leading-snug">
+                  {t.aiChat.consentCheckbox}
+                </span>
+              </label>
             </div>
 
             <button
@@ -885,7 +1125,7 @@ export const AiSummaryScreen: React.FC = () => {
                       className="flex-1 min-h-[48px] px-5 rounded-full bg-[#5B3DF5] hover:bg-[#4F32E0] text-white text-sm font-bold shadow-md shadow-[#5B3DF5]/25 active:scale-[0.98] transition inline-flex items-center justify-center gap-2 whitespace-nowrap"
                     >
                       <Eye className="w-4 h-4 shrink-0" />
-                      <span>View Full PDF • पूरा PDF देखें</span>
+                      <span>{language === 'hi' ? 'पूरा PDF देखें' : 'View Full PDF'}</span>
                     </button>
                     <button
                       type="button"
@@ -926,12 +1166,20 @@ export const AiSummaryScreen: React.FC = () => {
                     type="button"
                     disabled={analyzing || !isOnline}
                     onClick={() => {
-                      void handleGenerateSummary('hi');
+                      void handleGenerateSummary(reportLang === 'hi' ? 'en' : 'hi');
                     }}
                     className="min-h-[42px] px-4 rounded-full bg-white dark:bg-[#1B1636] border border-[#E6E0FA] dark:border-[#2C2552] shadow-lavender text-[#17132B] dark:text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 hover:bg-[#EFEAFF] dark:hover:bg-[#27204B] transition disabled:opacity-40"
                   >
                     <Languages className="w-4 h-4 text-[#5B3DF5] dark:text-[#A78BFA]" />
-                    <span>Translate to Hindi</span>
+                    <span>
+                      {reportLang === 'hi'
+                        ? language === 'hi'
+                          ? 'अंग्रेज़ी में बदलें'
+                          : 'Translate to English'
+                        : language === 'hi'
+                          ? 'हिन्दी में बदलें'
+                          : 'Translate to Hindi'}
+                    </span>
                   </button>
                 </div>
               </>
@@ -996,7 +1244,7 @@ export const AiSummaryScreen: React.FC = () => {
                   className="min-h-[40px] px-4 rounded-full bg-[#EFEAFF] dark:bg-[#28204F] text-[#5B3DF5] dark:text-[#DDD6FE] text-xs font-bold inline-flex items-center gap-1 disabled:opacity-35"
                 >
                   <ChevronLeft className="w-4 h-4" />
-                  <span>Prev</span>
+                  <span>{language === 'hi' ? 'पिछला' : 'Prev'}</span>
                 </button>
                 <span className="text-sm font-bold text-[#17132B] dark:text-white tabular-nums">
                   {modalPage} / {pageCount}
@@ -1009,7 +1257,7 @@ export const AiSummaryScreen: React.FC = () => {
                   }}
                   className="min-h-[40px] px-4 rounded-full bg-[#EFEAFF] dark:bg-[#28204F] text-[#5B3DF5] dark:text-[#DDD6FE] text-xs font-bold inline-flex items-center gap-1 disabled:opacity-35"
                 >
-                  <span>Next</span>
+                  <span>{language === 'hi' ? 'अगला' : 'Next'}</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>

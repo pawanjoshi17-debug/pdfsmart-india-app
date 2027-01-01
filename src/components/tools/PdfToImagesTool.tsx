@@ -148,19 +148,27 @@ export const PdfToImagesTool: React.FC = () => {
 
   const handleDownloadZip = async () => {
     if (images.length === 0 || !file) return;
-    const zip = new JSZip();
-    images.forEach((img) => zip.file(img.fileName, img.blob));
-    const zipBlob = await zip.generateAsync({type: 'blob'});
-    const zipName = `${stripExtension(file.name)}_images.zip`;
-    downloadBlob(zipBlob, zipName);
-    await addRecentFile({
-      name: zipName,
-      toolId: 'pdf-to-images',
-      mimeType: 'application/zip',
-      size: zipBlob.size,
-      pageCount: images.length,
-      blob: zipBlob,
-    });
+    setError(null);
+    setProgress({active: true, value: 30, message: t.processing});
+    try {
+      const zip = new JSZip();
+      images.forEach((img) => zip.file(img.fileName, img.blob));
+      const zipBlob = await zip.generateAsync({type: 'blob'});
+      const zipName = `${stripExtension(file.name)}_images.zip`;
+      downloadBlob(zipBlob, zipName);
+      await addRecentFile({
+        name: zipName,
+        toolId: 'pdf-to-images',
+        mimeType: 'application/zip',
+        size: zipBlob.size,
+        pageCount: images.length,
+        blob: zipBlob,
+      });
+    } catch {
+      setError(t.errGeneric);
+    } finally {
+      setProgress({active: false, value: 0, message: ''});
+    }
   };
 
   const resetAll = () => {
@@ -181,7 +189,7 @@ export const PdfToImagesTool: React.FC = () => {
         <>
           <div className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-[#EFEAFF] dark:bg-[#28204F] text-[#5B3DF5] dark:text-[#A78BFA] flex items-center justify-center shrink-0">
                 <FileText className="w-5 h-5" />
               </div>
               <div className="min-w-0">

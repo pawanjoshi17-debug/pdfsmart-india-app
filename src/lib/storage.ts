@@ -28,6 +28,8 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
+export const MAX_CACHED_BLOB_BYTES = 20 * 1024 * 1024;
+
 export async function saveRecentFile(record: Omit<RecentFileRecord, 'id' | 'createdAt'>): Promise<RecentFileRecord> {
   const item: RecentFileRecord = {
     ...record,
@@ -35,37 +37,47 @@ export async function saveRecentFile(record: Omit<RecentFileRecord, 'id' | 'crea
     createdAt: Date.now(),
   };
 
+  // Only store blob if <= 20MB to avoid exhausting mobile browser quota
+  const storable: RecentFileRecord =
+    item.blob && item.blob.size > MAX_CACHED_BLOB_BYTES ? {...item, blob: undefined} : item;
+
   try {
     const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_RECENT, 'readwrite');
-      const store = tx.objectStore(STORE_RECENT);
-      // Only store blob if <= 20MB to avoid exhausting mobile browser quota
-      const storable: RecentFileRecord =
-        item.blob && item.blob.size > 20 * 1024 * 1024 ? {...item, blob: undefined} : item;
-      store.put(storable);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-
-    // Enforce retention cap
-    const all = await listRecentFiles();
-    if (all.length > MAX_RECENT_FILES) {
-      const toDelete = all.slice(MAX_RECENT_FILES);
-      await new Promise<void>((resolve) => {
+    try {
+      await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE_RECENT, 'readwrite');
-        const store = tx.objectStore(STORE_RECENT);
-        toDelete.forEach((old) => store.delete(old.id));
+        tx.objectStore(STORE_RECENT).put(storable);
         tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
+        tx.onerror = () => reject(tx.error);
       });
+
+      // Enforce retention cap using the same connection
+      const all = await new Promise<RecentFileRecord[]>((resolve, reject) => {
+        const tx = db.transaction(STORE_RECENT, 'readonly');
+        const req = tx.objectStore(STORE_RECENT).getAll();
+        req.onsuccess = () => resolve((req.result as RecentFileRecord[]) || []);
+        req.onerror = () => reject(req.error);
+      });
+      all.sort((a, b) => b.createdAt - a.createdAt);
+
+      if (all.length > MAX_RECENT_FILES) {
+        const toDelete = all.slice(MAX_RECENT_FILES);
+        await new Promise<void>((resolve) => {
+          const tx = db.transaction(STORE_RECENT, 'readwrite');
+          const store = tx.objectStore(STORE_RECENT);
+          toDelete.forEach((old) => store.delete(old.id));
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      }
+    } finally {
+      db.close();
     }
-    db.close();
   } catch {
     // Graceful degradation if storage is restricted in private browsing
   }
 
-  return item;
+  return storable;
 }
 
 export async function listRecentFiles(): Promise<RecentFileRecord[]> {
@@ -239,7 +251,10 @@ export function getSavedSignatures(): SavedSignature[] {
   }
 }
 
-export function saveSignatureToLocal(sig: Omit<SavedSignature, 'id' | 'createdAt'>): SavedSignature {
+export function saveSignatureToLocal(sig: Omit<SavedSignature, 'id' | 'createdAt'>): {
+  item: SavedSignature;
+  saved: boolean;
+} {
   const item: SavedSignature = {
     ...sig,
     id: `sig_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -249,10 +264,10 @@ export function saveSignatureToLocal(sig: Omit<SavedSignature, 'id' | 'createdAt
   const next = [item, ...existing].slice(0, 8);
   try {
     localStorage.setItem(KEY_SIGNATURES, JSON.stringify(next));
+    return {item, saved: true};
   } catch {
-    // Ignore
+    return {item, saved: false};
   }
-  return item;
 }
 
 export function deleteSavedSignature(id: string): void {

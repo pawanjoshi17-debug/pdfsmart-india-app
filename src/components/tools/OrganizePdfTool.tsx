@@ -17,7 +17,7 @@ interface PageEntry {
 }
 
 export const OrganizePdfTool: React.FC = () => {
-  const {t, addRecentFile} = useApp();
+  const {t, language, addRecentFile} = useApp();
   const [file, setFile] = useState<File | null>(null);
   const [pages, setPages] = useState<PageEntry[]>([]);
   const [initialPages, setInitialPages] = useState<PageEntry[]>([]);
@@ -48,6 +48,14 @@ export const OrganizePdfTool: React.FC = () => {
     try {
       const bytes = await selected.arrayBuffer();
       const doc = await loadPdfDocument(bytes);
+      const maxThumbPages = 60;
+      if (doc.numPages > maxThumbPages) {
+        setWarning(
+          language === 'hi'
+            ? `मेमोरी सुरक्षा के लिए पहले ${maxThumbPages} पेजों के थंबनेल दिखाए जा रहे हैं, लेकिन सभी ${doc.numPages} पेज सेव होंगे।`
+            : `Showing thumbnails for the first ${maxThumbPages} pages to protect mobile memory; all ${doc.numPages} pages will still be exported.`,
+        );
+      }
       const loaded: PageEntry[] = [];
       for (let i = 1; i <= doc.numPages; i++) {
         if (controller.signal.aborted) {
@@ -59,7 +67,7 @@ export const OrganizePdfTool: React.FC = () => {
           value: Math.round((i / doc.numPages) * 95),
           message: `${t.page} ${i}/${doc.numPages}`,
         });
-        const thumb = await renderPdfPageToDataUrl(doc, i, 0.35);
+        const thumb = i <= maxThumbPages ? await renderPdfPageToDataUrl(doc, i, 0.35) : '';
         loaded.push({
           uid: `p_${i}_${Math.random().toString(36).slice(2, 6)}`,
           originalIndex: i - 1,
@@ -127,7 +135,9 @@ export const OrganizePdfTool: React.FC = () => {
   const handleExport = async () => {
     if (!file || pages.length === 0) return;
     setError(null);
-    setProgress({active: true, value: 20, message: t.processing});
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setProgress({active: true, value: 15, message: t.processing});
 
     try {
       const srcBytes = await file.arrayBuffer();
@@ -135,7 +145,13 @@ export const OrganizePdfTool: React.FC = () => {
       const outDoc = await PDFDocument.create();
 
       for (let i = 0; i < pages.length; i++) {
+        if (controller.signal.aborted) throw new Error('CANCELLED');
         const entry = pages[i];
+        setProgress({
+          active: true,
+          value: Math.round(((i + 0.5) / pages.length) * 80) + 10,
+          message: `${t.page} ${i + 1}/${pages.length}`,
+        });
         const [copied] = await outDoc.copyPages(srcDoc, [entry.originalIndex]);
         if (entry.rotationDelta !== 0) {
           const currentRot = copied.getRotation().angle;
@@ -144,7 +160,8 @@ export const OrganizePdfTool: React.FC = () => {
         outDoc.addPage(copied);
       }
 
-      setProgress({active: true, value: 90, message: t.processing});
+      if (controller.signal.aborted) throw new Error('CANCELLED');
+      setProgress({active: true, value: 94, message: t.processing});
       const outBytes = await outDoc.save();
       const blob = new Blob([new Uint8Array(outBytes)], {type: 'application/pdf'});
       const fileName = `${stripExtension(file.name)}_organized.pdf`;
@@ -160,10 +177,12 @@ export const OrganizePdfTool: React.FC = () => {
 
       setResult({blob, fileName, pageCount: pages.length});
     } catch (err: unknown) {
-      if ((err as Error)?.message?.toLowerCase().includes('encrypted')) setError(t.errEncryptedPdf);
+      if ((err as Error)?.message === 'CANCELLED') setError(t.errCancelled);
+      else if ((err as Error)?.message?.toLowerCase().includes('encrypted')) setError(t.errEncryptedPdf);
       else setError(t.errGeneric);
     } finally {
       setProgress({active: false, value: 0, message: ''});
+      abortRef.current = null;
     }
   };
 
@@ -230,12 +249,18 @@ export const OrganizePdfTool: React.FC = () => {
                     className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-2.5 flex flex-col gap-2"
                   >
                     <div className="relative aspect-[3/4] rounded-xl bg-slate-100 dark:bg-slate-950 overflow-hidden flex items-center justify-center p-2">
-                      <img
-                        src={p.thumb}
-                        alt={`${t.page} ${idx + 1}`}
-                        className="max-w-full max-h-full object-contain transition-transform"
-                        style={{transform: `rotate(${p.rotationDelta}deg)`}}
-                      />
+                      {p.thumb ? (
+                        <img
+                          src={p.thumb}
+                          alt={`${t.page} ${idx + 1}`}
+                          className="max-w-full max-h-full object-contain transition-transform"
+                          style={{transform: `rotate(${p.rotationDelta}deg)`}}
+                        />
+                      ) : (
+                        <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          {t.page} {p.originalIndex + 1}
+                        </span>
+                      )}
                       <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-slate-900/80 text-white text-[11px] font-bold tabular-nums">
                         {idx + 1}
                       </span>
@@ -289,7 +314,12 @@ export const OrganizePdfTool: React.FC = () => {
                 ))}
               </div>
 
-              <ProgressOverlay active={progress.active} progress={progress.value} message={progress.message} />
+              <ProgressOverlay
+                active={progress.active}
+                progress={progress.value}
+                message={progress.message}
+                onCancel={() => abortRef.current?.abort()}
+              />
 
               <button
                 type="button"

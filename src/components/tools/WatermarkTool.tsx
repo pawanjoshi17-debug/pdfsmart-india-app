@@ -1,9 +1,9 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {FileText, Image as ImageIcon, RotateCcw, Type} from 'lucide-react';
-import {PDFDocument} from 'pdf-lib';
+import {degrees, PDFDocument} from 'pdf-lib';
 import {useApp} from '../../context/AppContext';
 import {canvasToBlob, formatBytes, loadImageElement, stripExtension, validateImageFile, validatePdfFile} from '../../lib/fileUtils';
-import {loadPdfDocument, PdfLoadError, renderPdfPageToDataUrl} from '../../lib/pdfjs';
+import {getVisualPageSize, loadPdfDocument, PdfLoadError, renderPdfPageToDataUrl, visualRectToPdfDraw} from '../../lib/pdfjs';
 import {FileDropzone} from '../common/FileDropzone';
 import {ProgressOverlay} from '../common/ProgressOverlay';
 import {ResultCard} from '../common/ResultCard';
@@ -30,6 +30,17 @@ export const WatermarkTool: React.FC = () => {
   const [progress, setProgress] = useState({active: false, value: 0, message: ''});
   const [result, setResult] = useState<{blob: Blob; fileName: string; pageCount: number} | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
+  const logoUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    logoUrlRef.current = logoUrl;
+  }, [logoUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (logoUrlRef.current) URL.revokeObjectURL(logoUrlRef.current);
+    };
+  }, []);
 
   const handleSelectPdf = async (files: File[]) => {
     const selected = files[0];
@@ -85,7 +96,7 @@ export const WatermarkTool: React.FC = () => {
 
     if (mode === 'text') {
       const scaledFont = Math.round((fontSize / 595) * w);
-      ctx.font = `700 ${scaledFont}px "Plus Jakarta Sans", "Noto Sans Devanagari", sans-serif`;
+      ctx.font = `700 ${scaledFont}px "Inter", "Noto Sans Devanagari", sans-serif`;
       ctx.fillStyle = color;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -159,7 +170,7 @@ export const WatermarkTool: React.FC = () => {
       const pdfDoc = await PDFDocument.load(srcBytes);
       const pages = pdfDoc.getPages();
 
-      // Cache overlay PNG per page size for speed
+      // Cache overlay PNG per visual page size for speed
       const cache = new Map<string, Awaited<ReturnType<typeof pdfDoc.embedPng>>>();
 
       for (let i = 0; i < pages.length; i++) {
@@ -169,15 +180,27 @@ export const WatermarkTool: React.FC = () => {
           message: `${t.page} ${i + 1}/${pages.length}`,
         });
         const page = pages[i];
-        const {width, height} = page.getSize();
-        const key = `${Math.round(width)}x${Math.round(height)}`;
+        const rawSize = page.getSize();
+        const visual = getVisualPageSize(page);
+        const key = `${Math.round(visual.width)}x${Math.round(visual.height)}`;
         let img = cache.get(key);
         if (!img) {
-          const pngBytes = await createWatermarkOverlayPng(width, height);
+          const pngBytes = await createWatermarkOverlayPng(visual.width, visual.height);
           img = await pdfDoc.embedPng(pngBytes);
           cache.set(key, img);
         }
-        page.drawImage(img, {x: 0, y: 0, width, height});
+        const mapped = visualRectToPdfDraw(
+          {x: 0, y: 0, width: visual.width, height: visual.height},
+          rawSize,
+          visual.rotation,
+        );
+        page.drawImage(img, {
+          x: mapped.x,
+          y: mapped.y,
+          width: mapped.width,
+          height: mapped.height,
+          rotate: mapped.rotateDeg ? degrees(mapped.rotateDeg) : undefined,
+        });
       }
 
       const outBytes = await pdfDoc.save();
@@ -227,13 +250,14 @@ export const WatermarkTool: React.FC = () => {
           <div className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-4 space-y-4">
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-[#2C2552]">
               <div className="flex items-center gap-2 min-w-0">
-                <FileText className="w-4 h-4 text-red-600 shrink-0" />
+                <FileText className="w-4 h-4 text-[#5B3DF5] shrink-0" />
                 <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{file.name}</span>
                 <span className="text-xs text-slate-500 shrink-0 tabular-nums">({formatBytes(file.size)})</span>
               </div>
               <button
                 type="button"
                 onClick={resetAll}
+                aria-label={t.reset}
                 className="min-h-[36px] px-2.5 rounded-lg text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -285,6 +309,7 @@ export const WatermarkTool: React.FC = () => {
                     <button
                       key={c}
                       type="button"
+                      aria-label={c}
                       onClick={() => setColor(c)}
                       className={`w-7 h-7 rounded-full border-2 ${
                         color === c ? 'border-slate-900 dark:border-white scale-110' : 'border-transparent'

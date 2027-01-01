@@ -21,7 +21,7 @@ export const FileDropzone: React.FC<FileDropzoneProps> = ({
   onFilesSelected,
   disabled = false,
 }) => {
-  const {t} = useApp();
+  const {t, language} = useApp();
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -43,6 +43,18 @@ export const FileDropzone: React.FC<FileDropzoneProps> = ({
       onFilesSelected(multiple ? files : [files[0]]);
     }
   };
+
+  const buttonLabel = label
+    ? language === 'hi'
+      ? multiple
+        ? 'फ़ाइलें चुनें'
+        : 'फ़ाइल चुनें'
+      : multiple
+        ? 'Browse Files'
+        : 'Browse File'
+    : multiple
+      ? t.selectFiles
+      : t.selectFile;
 
   return (
     <div
@@ -95,7 +107,7 @@ export const FileDropzone: React.FC<FileDropzoneProps> = ({
           onClick={() => inputRef.current?.click()}
           className="min-h-[46px] px-6 py-2.5 rounded-full bg-[#5B3DF5] hover:bg-[#4F32E0] text-white text-sm font-bold active:scale-[0.98] transition disabled:opacity-50 whitespace-nowrap shadow-md shadow-[#5B3DF5]/25"
         >
-          {label || (multiple ? t.selectFiles : t.selectFile)}
+          {buttonLabel}
         </button>
 
         {allowCamera && (

@@ -231,6 +231,13 @@ export const FilesScreen: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-[#F3F0FF] dark:border-[#272149]">
+                  {!file.blob && (
+                    <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 px-2.5 py-1 rounded-full">
+                      {language === 'hi'
+                        ? '20 MB से बड़ी फ़ाइल — स्थानीय कैश में सेव नहीं है'
+                        : 'Over 20 MB — not cached locally'}
+                    </span>
+                  )}
                   {file.blob && (
                     <>
                       <button
