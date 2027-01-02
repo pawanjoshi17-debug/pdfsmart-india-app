@@ -5,6 +5,13 @@ import {sanitizeFileName} from '../src/lib/storage.ts';
 import {getVisualPageSize, visualRectToPdfDraw} from '../src/lib/pdfGeometry.ts';
 import {TRANSLATIONS} from '../src/i18n/translations.ts';
 import {COMPRESSION_RUNGS, parseTargetKb, selectStartRungIndex} from '../src/lib/compression.ts';
+import {
+  buildIcsContent,
+  buildWhatsAppShareUrl,
+  extractEventCandidates,
+  formatSummaryForWhatsApp,
+  parseDateToIso,
+} from '../src/lib/aiActions.ts';
 
 test('formatBytes formats zero, KB, MB cleanly', () => {
   assert.equal(formatBytes(0), '0 B');
@@ -116,4 +123,60 @@ test('COMPRESSION_RUNGS shrink monotonically and selectStartRungIndex scales wit
   assert.equal(selectStartRungIndex(100 * 1024, 4), 3);
   assert.equal(selectStartRungIndex(50 * 1024, 4), 4);
   assert.equal(selectStartRungIndex(50 * 1024, 10), 5);
+});
+
+test('parseDateToIso and extractEventCandidates parse Indian and named dates', () => {
+  assert.equal(parseDateToIso('2027-01-21'), '2027-01-21');
+  assert.equal(parseDateToIso('21/01/2027'), '2027-01-21');
+  assert.equal(parseDateToIso('Thu, 21 Jan 2027'), '2027-01-21');
+  assert.equal(parseDateToIso('Jan 21, 2027'), '2027-01-21');
+  assert.equal(parseDateToIso('31/02/2027'), null);
+  assert.equal(parseDateToIso('no date here'), null);
+
+  const candidates = extractEventCandidates({
+    documentType: 'Ticket',
+    title: 'IndiGo Flight',
+    summary: 'Confirmed booking',
+    keyPoints: [],
+    importantInfo: [
+      {label: 'Departure', value: '21 Jan 2027'},
+      {label: 'Return', value: '25/01/2027'},
+      {label: 'PNR', value: 'AB12CD'},
+    ],
+    keywords: [],
+  });
+  assert.equal(candidates.length, 2);
+  assert.equal(candidates[0].dateIso, '2027-01-21');
+  assert.equal(candidates[1].dateIso, '2027-01-25');
+});
+
+test('buildIcsContent produces valid RFC 5545 all-day event with escaped text', () => {
+  const ics = buildIcsContent({
+    title: 'Flight, DEL; DED',
+    dateIso: '2027-01-31',
+    description: 'Line 1\nLine 2',
+  });
+  assert.ok(ics.includes('BEGIN:VCALENDAR\r\n'));
+  assert.ok(ics.includes('DTSTART;VALUE=DATE:20270131\r\n'));
+  assert.ok(ics.includes('DTEND;VALUE=DATE:20270201\r\n'));
+  assert.ok(ics.includes('SUMMARY:Flight\\, DEL\\; DED\r\n'));
+  assert.ok(ics.includes('DESCRIPTION:Line 1\\nLine 2\r\n'));
+  assert.ok(ics.includes('END:VCALENDAR\r\n'));
+});
+
+test('formatSummaryForWhatsApp and buildWhatsAppShareUrl format EN and HI messages cleanly', () => {
+  const report = {
+    documentType: 'Invoice',
+    title: 'Electricity Bill',
+    summary: 'Monthly bill due soon.',
+    keyPoints: ['Pay before due date'],
+    importantInfo: [{label: 'Amount', value: 'Rs 1,250'}],
+    keywords: ['bill'],
+  };
+  const hiText = formatSummaryForWhatsApp(report, 'bill.pdf', 'hi');
+  assert.ok(hiText.includes('*Electricity Bill*'));
+  assert.ok(hiText.includes('मुख्य बिंदु:'));
+  assert.ok(hiText.includes('PDFSmart India AI से तैयार'));
+  const waUrl = buildWhatsAppShareUrl(hiText);
+  assert.ok(waUrl.startsWith('https://wa.me/?text='));
 });

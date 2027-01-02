@@ -16,19 +16,30 @@ import {
   KeyRound,
   Loader2,
   MessageSquareText,
+  Mic,
+  MicOff,
   RefreshCw,
   RotateCcw,
   ScanText,
   Send,
   ShieldCheck,
   Sparkles,
+  Square,
   Trash2,
+  Volume2,
   WifiOff,
   X,
 } from 'lucide-react';
 import {createWorker} from 'tesseract.js';
 import {useApp} from '../../context/AppContext';
 import {useOnlineStatus} from '../../hooks/usePWAInstall';
+import {
+  isSpeechRecognitionSupported,
+  isSpeechSynthesisSupported,
+  speakText,
+  startVoiceRecognition,
+  stopSpeaking,
+} from '../../lib/aiActions';
 import {formatBytes, validatePdfFile} from '../../lib/fileUtils';
 import {
   ExtractedPdfPage,
@@ -117,20 +128,83 @@ export const AiChatScreen: React.FC = () => {
   const docsCountRef = useRef(0);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
   const [mascotFailed, setMascotFailed] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<{stop: () => void; abort: () => void} | null>(null);
 
   const activeDoc = docs.find((d) => d.id === activeDocId) ?? docs[0] ?? null;
   const totalWords = docs.reduce((sum, d) => sum + d.wordCount, 0);
   const hasScannedDoc = docs.some((d) => d.scannedPagesCount > 0 && !d.ocrApplied);
   docsCountRef.current = docs.length;
 
-  // Always release temporary PDF buffers from memory when leaving the session
+  // Always release temporary PDF buffers, speech, and mic handles when leaving the session
   useEffect(() => {
     const bytesMap = pdfBytesMapRef.current;
     return () => {
       ocrCancelledRef.current = true;
       bytesMap.clear();
+      stopSpeaking();
+      recognitionRef.current?.abort();
     };
   }, []);
+
+  const handleToggleSpeakMessage = (msg: AiChatMessage) => {
+    if (speakingMsgId === msg.id) {
+      stopSpeaking();
+      setSpeakingMsgId(null);
+      return;
+    }
+    const textToSpeak = [msg.content, msg.explanation || ''].filter(Boolean).join('. ');
+    const started = speakText(textToSpeak, language, () => setSpeakingMsgId(null));
+    if (started) {
+      setSpeakingMsgId(msg.id);
+    } else {
+      setError(
+        language === 'hi'
+          ? 'इस ब्राउज़र में वॉइस रीड-अलाउड समर्थित नहीं है।'
+          : 'Voice read-aloud is not supported in this browser.',
+      );
+    }
+  };
+
+  const handleToggleVoiceInput = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    setError(null);
+    const rec = startVoiceRecognition(
+      language,
+      (transcript) => {
+        setInput((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+      },
+      (code) => {
+        setListening(false);
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          setError(
+            language === 'hi'
+              ? 'माइक्रोफ़ोन की अनुमति दें ताकि बोलकर सवाल पूछ सकें।'
+              : 'Please allow microphone permission to ask questions by voice.',
+          );
+        } else if (code !== 'no-speech' && code !== 'aborted') {
+          setError(
+            language === 'hi'
+              ? 'आवाज़ पहचानने में समस्या आई। कृपया फिर प्रयास करें।'
+              : 'Could not recognize speech. Please try again.',
+          );
+        }
+      },
+      () => {
+        setListening(false);
+        recognitionRef.current = null;
+      },
+    );
+    if (rec) {
+      recognitionRef.current = rec;
+      setListening(true);
+    }
+  };
 
   // Scroll to bottom when new messages or typing indicator appear
   useEffect(() => {
@@ -1269,9 +1343,41 @@ export const AiChatScreen: React.FC = () => {
                           </p>
                         )}
 
-                        {/* Copy Answer Action */}
+                        {/* Copy & Read-Aloud Answer Actions */}
                         {!isUser && !msg.isWelcome && !msg.isError && (
-                          <div className="pt-1 flex items-center justify-end">
+                          <div className="pt-1 flex items-center justify-end gap-1">
+                            {isSpeechSynthesisSupported() && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSpeakMessage(msg)}
+                                aria-label={
+                                  speakingMsgId === msg.id
+                                    ? language === 'hi'
+                                      ? 'आवाज़ रोकें'
+                                      : 'Stop reading'
+                                    : language === 'hi'
+                                      ? 'उत्तर सुनें'
+                                      : 'Listen to answer'
+                                }
+                                className={`min-h-[34px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                                  speakingMsgId === msg.id
+                                    ? 'bg-[#5B3DF5] text-white'
+                                    : 'text-[#6B638C] dark:text-[#A69DC9] hover:bg-[#EFEAFF] dark:hover:bg-[#28204F]'
+                                }`}
+                              >
+                                {speakingMsgId === msg.id ? (
+                                  <>
+                                    <Square className="w-3 h-3 fill-current" />
+                                    <span>{language === 'hi' ? 'रोकें' : 'Stop'}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Volume2 className="w-3.5 h-3.5" />
+                                    <span>{language === 'hi' ? 'सुनें' : 'Listen'}</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -1419,6 +1525,29 @@ export const AiChatScreen: React.FC = () => {
                     aria-label={t.aiChat.inputPlaceholder}
                     className="flex-1 min-h-[46px] max-h-32 px-4 py-2.5 rounded-2xl bg-white dark:bg-[#1B1636] border border-[#E6E0FA] dark:border-[#352C63] text-sm sm:text-[15px] text-[#17132B] dark:text-white placeholder:text-[#8A82A8] focus:outline-none focus:ring-2 focus:ring-[#5B3DF5]/30 resize-none disabled:opacity-50"
                   />
+                  {isSpeechRecognitionSupported() && (
+                    <button
+                      type="button"
+                      disabled={!isOnline || sending || ocrRunning || totalWords < 3}
+                      onClick={handleToggleVoiceInput}
+                      aria-label={
+                        listening
+                          ? language === 'hi'
+                            ? 'रिकॉर्डिंग रोकें'
+                            : 'Stop listening'
+                          : language === 'hi'
+                            ? 'बोलकर सवाल पूछें'
+                            : 'Ask by voice'
+                      }
+                      className={`min-h-[46px] min-w-[46px] rounded-full border flex items-center justify-center shrink-0 transition disabled:opacity-40 ${
+                        listening
+                          ? 'bg-rose-600 text-white border-rose-600 animate-pulse'
+                          : 'bg-white dark:bg-[#1B1636] text-[#5B3DF5] dark:text-[#C4B5FD] border-[#E6E0FA] dark:border-[#352C63] hover:bg-[#EFEAFF] dark:hover:bg-[#241E46]'
+                      }`}
+                    >
+                      {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                    </button>
+                  )}
                   <button
                     type="submit"
                     disabled={!isOnline || sending || ocrRunning || !input.trim() || totalWords < 3}

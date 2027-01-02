@@ -2,6 +2,8 @@ import React from 'react';
 import {
   Combine,
   ContactRound,
+  CreditCard,
+  EyeOff,
   FileSearch,
   FileText,
   Highlighter,
@@ -52,6 +54,10 @@ export const ToolIcon: React.FC<ToolIconProps> = ({name, className = 'w-5 h-5'})
       return <Unlock className={className} />;
     case 'ContactRound':
       return <ContactRound className={className} />;
+    case 'CreditCard':
+      return <CreditCard className={className} />;
+    case 'EyeOff':
+      return <EyeOff className={className} />;
     default:
       return <FileText className={className} />;
   }

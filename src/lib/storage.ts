@@ -1,9 +1,11 @@
-import {Language, RecentFileRecord, SavedSignature, ThemeMode} from '../types';
+import {AiSummaryHistoryRecord, Language, RecentFileRecord, SavedSignature, ThemeMode} from '../types';
 
 const DB_NAME = 'pdfsmart_india_local_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_RECENT = 'recent_files';
+const STORE_AI_HISTORY = 'ai_summaries';
 const MAX_RECENT_FILES = 20;
+const MAX_AI_HISTORY = 25;
 
 const KEY_LANG = 'pdfsmart_lang';
 const KEY_THEME = 'pdfsmart_theme';
@@ -21,6 +23,10 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_RECENT)) {
         const store = db.createObjectStore(STORE_RECENT, {keyPath: 'id'});
         store.createIndex('createdAt', 'createdAt', {unique: false});
+      }
+      if (!db.objectStoreNames.contains(STORE_AI_HISTORY)) {
+        const aiStore = db.createObjectStore(STORE_AI_HISTORY, {keyPath: 'id'});
+        aiStore.createIndex('updatedAt', 'updatedAt', {unique: false});
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -326,4 +332,88 @@ export function addSavedFolder(name: string): string[] {
     // Ignore
   }
   return next;
+}
+
+export async function saveAiSummaryHistory(record: AiSummaryHistoryRecord): Promise<AiSummaryHistoryRecord> {
+  try {
+    const db = await openDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_AI_HISTORY, 'readwrite');
+        tx.objectStore(STORE_AI_HISTORY).put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+
+      const all = await new Promise<AiSummaryHistoryRecord[]>((resolve, reject) => {
+        const tx = db.transaction(STORE_AI_HISTORY, 'readonly');
+        const req = tx.objectStore(STORE_AI_HISTORY).getAll();
+        req.onsuccess = () => resolve((req.result as AiSummaryHistoryRecord[]) || []);
+        req.onerror = () => reject(req.error);
+      });
+      all.sort((a, b) => b.updatedAt - a.updatedAt);
+
+      if (all.length > MAX_AI_HISTORY) {
+        const toDelete = all.slice(MAX_AI_HISTORY);
+        await new Promise<void>((resolve) => {
+          const tx = db.transaction(STORE_AI_HISTORY, 'readwrite');
+          const store = tx.objectStore(STORE_AI_HISTORY);
+          toDelete.forEach((old) => store.delete(old.id));
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      }
+    } finally {
+      db.close();
+    }
+  } catch {
+    // Graceful degradation if storage is restricted
+  }
+  return record;
+}
+
+export async function listAiSummaryHistory(): Promise<AiSummaryHistoryRecord[]> {
+  try {
+    const db = await openDb();
+    const items = await new Promise<AiSummaryHistoryRecord[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_AI_HISTORY, 'readonly');
+      const req = tx.objectStore(STORE_AI_HISTORY).getAll();
+      req.onsuccess = () => resolve((req.result as AiSummaryHistoryRecord[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return items.sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteAiSummaryHistory(id: string): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_AI_HISTORY, 'readwrite');
+      tx.objectStore(STORE_AI_HISTORY).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function clearAllAiSummaryHistory(): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_AI_HISTORY, 'readwrite');
+      tx.objectStore(STORE_AI_HISTORY).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore
+  }
 }

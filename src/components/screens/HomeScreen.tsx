@@ -150,8 +150,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({mode, onSwitchTab}) => {
                   </h1>
                   <p className="text-xs sm:text-sm font-medium text-[#544B7A] dark:text-[#C4B5FD]">
                     {language === 'hi'
-                      ? '14 मुफ़्त PDF टूल्स • AI और ऑफ़लाइन तैयार'
-                      : '14 Free PDF Tools • AI & Offline Ready'}
+                      ? `${TOOLS.length} मुफ़्त PDF टूल्स • AI और ऑफ़लाइन तैयार`
+                      : `${TOOLS.length} Free PDF Tools • AI & Offline Ready`}
                   </p>
                 </div>
 
@@ -240,7 +240,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({mode, onSwitchTab}) => {
               onClick={() => onSwitchTab('tools')}
               className="text-xs sm:text-sm font-bold text-[#5B3DF5] dark:text-[#A78BFA] hover:underline whitespace-nowrap shrink-0"
             >
-              {t.viewAll} (14)
+              {t.viewAll} ({TOOLS.length})
             </button>
           </div>
 
@@ -302,7 +302,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({mode, onSwitchTab}) => {
               onClick={() => onSwitchTab('tools')}
               className="min-h-[36px] px-2 text-xs sm:text-sm font-bold text-[#5B3DF5] dark:text-[#A78BFA] hover:underline whitespace-nowrap shrink-0"
             >
-              {t.viewAll} (14)
+              {t.viewAll} ({TOOLS.length})
             </button>
           )}
         </div>

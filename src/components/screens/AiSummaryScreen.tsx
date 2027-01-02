@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   BookmarkCheck,
+  CalendarPlus,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -10,16 +11,21 @@ import {
   Download,
   Eye,
   FileText,
+  History,
   KeyRound,
   Languages,
   Loader2,
+  MessageCircle,
   MessageSquareText,
   RotateCcw,
   ScanText,
   Share2,
   ShieldCheck,
   Sparkles,
+  Square,
   Tag,
+  Trash2,
+  Volume2,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -28,9 +34,20 @@ import {createWorker} from 'tesseract.js';
 import {useApp} from '../../context/AppContext';
 import {useOnlineStatus} from '../../hooks/usePWAInstall';
 import {
+  buildIcsContent,
+  buildWhatsAppShareUrl,
+  downloadIcsFile,
+  extractEventCandidates,
+  formatSummaryForWhatsApp,
+  isSpeechSynthesisSupported,
+  speakText,
+  stopSpeaking,
+} from '../../lib/aiActions';
+import {
   canvasToBlob,
   downloadBlob,
   formatBytes,
+  formatDate,
   shareOrDownloadBlob,
   stripExtension,
   validatePdfFile,
@@ -42,7 +59,13 @@ import {
   renderPdfPageToCanvas,
   renderPdfPageToDataUrl,
 } from '../../lib/pdfjs';
-import {AiSummaryReport, Language} from '../../types';
+import {
+  clearAllAiSummaryHistory,
+  deleteAiSummaryHistory,
+  listAiSummaryHistory,
+  saveAiSummaryHistory,
+} from '../../lib/storage';
+import {AiSummaryHistoryRecord, AiSummaryReport, Language} from '../../types';
 import {FileDropzone} from '../common/FileDropzone';
 
 /**
@@ -257,6 +280,16 @@ export const AiSummaryScreen: React.FC = () => {
   const [newFolderName, setNewFolderName] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
+  // Offline AI Summary History & Smart Actions state
+  const [historyItems, setHistoryItems] = useState<AiSummaryHistoryRecord[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyViewName, setHistoryViewName] = useState<string | null>(null);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [showCalendarModal, setShowCalendarModal] = useState(false);
+  const [eventTitle, setEventTitle] = useState('');
+  const [eventDate, setEventDate] = useState('');
+  const [eventDesc, setEventDesc] = useState('');
+
   const pdfBytesRef = useRef<ArrayBuffer | null>(null);
   const pdfPasswordRef = useRef<string | undefined>(undefined);
   const ocrCancelledRef = useRef(false);
@@ -264,19 +297,27 @@ export const AiSummaryScreen: React.FC = () => {
   const reportsCacheRef = useRef<Partial<Record<Language, AiSummaryReport>>>({});
   const summaryReqIdRef = useRef(0);
   const lastAutoLangRef = useRef<Language>(language);
+  const activeHistoryIdRef = useRef<string | null>(null);
 
   useEffect(() => {
+    void listAiSummaryHistory().then((items) => setHistoryItems(items));
     return () => {
       ocrCancelledRef.current = true;
       pdfBytesRef.current = null;
       pdfPasswordRef.current = undefined;
       summaryReqIdRef.current += 1;
+      stopSpeaking();
     };
   }, []);
 
   const loadPdfForSummary = async (selected: File, existingBytes?: ArrayBuffer, password?: string) => {
     summaryReqIdRef.current += 1;
     reportsCacheRef.current = {};
+    activeHistoryIdRef.current = null;
+    stopSpeaking();
+    setIsSpeaking(false);
+    setHistoryViewName(null);
+    setShowHistory(false);
     setError(null);
     setReport(null);
     setNeedsOcr(false);
@@ -469,9 +510,12 @@ export const AiSummaryScreen: React.FC = () => {
 
     if (!overrideLang) {
       reportsCacheRef.current = {};
+      activeHistoryIdRef.current = null;
     }
     const reqId = ++summaryReqIdRef.current;
 
+    stopSpeaking();
+    setIsSpeaking(false);
     setError(null);
     setSavedNotice(null);
     setHighlightConsent(false);
@@ -497,6 +541,26 @@ export const AiSummaryScreen: React.FC = () => {
       reportsCacheRef.current[targetLang] = nextReport;
       setReport(nextReport);
       setReportLang(targetLang);
+
+      // Persist summary offline in IndexedDB so users can re-open it later without calling Gemini again
+      const now = Date.now();
+      const historyId = activeHistoryIdRef.current || `ai_${now}_${Math.random().toString(36).slice(2, 7)}`;
+      activeHistoryIdRef.current = historyId;
+      const existing = historyItems.find((h) => h.id === historyId);
+      const record: AiSummaryHistoryRecord = {
+        id: historyId,
+        fileName: file?.name || historyViewName || 'Document_Notes.pdf',
+        fileSize: file?.size ?? existing?.fileSize ?? 0,
+        pageCount: pageCount || existing?.pageCount || 1,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        primaryLang: existing?.primaryLang ?? targetLang,
+        reports: {...reportsCacheRef.current},
+      };
+      void saveAiSummaryHistory(record).then(() => {
+        setHistoryItems((prev) => [record, ...prev.filter((h) => h.id !== record.id)].slice(0, 25));
+      });
+
       if (data.meta?.truncated) {
         setTruncatedWarning(
           targetLang === 'hi'
@@ -518,6 +582,8 @@ export const AiSummaryScreen: React.FC = () => {
   useEffect(() => {
     if (language === lastAutoLangRef.current) return;
     lastAutoLangRef.current = language;
+    stopSpeaking();
+    setIsSpeaking(false);
     if (!report || reportLang === language) return;
 
     const cached = reportsCacheRef.current[language];
@@ -533,9 +599,114 @@ export const AiSummaryScreen: React.FC = () => {
     }
   }, [language, report, reportLang, consentGranted, isOnline, extractedText]);
 
+  const handleWhatsAppShare = () => {
+    if (!report) return;
+    const srcName = file?.name || historyViewName || 'Document.pdf';
+    const message = formatSummaryForWhatsApp(report, srcName, reportLang);
+    window.open(buildWhatsAppShareUrl(message), '_blank', 'noopener,noreferrer');
+  };
+
+  const handleToggleSpeak = () => {
+    if (!report) return;
+    if (isSpeaking) {
+      stopSpeaking();
+      setIsSpeaking(false);
+      return;
+    }
+    const speechText = [
+      report.title,
+      report.summary,
+      ...report.keyPoints.slice(0, 6),
+    ]
+      .filter(Boolean)
+      .join('. ');
+    const started = speakText(speechText, reportLang, () => setIsSpeaking(false));
+    if (started) {
+      setIsSpeaking(true);
+    } else {
+      setError(
+        language === 'hi'
+          ? 'इस ब्राउज़र में वॉइस रीड-अलाउड समर्थित नहीं है।'
+          : 'Voice read-aloud is not supported in this browser.',
+      );
+    }
+  };
+
+  const handleOpenCalendarModal = () => {
+    if (!report) return;
+    const candidates = extractEventCandidates(report);
+    const defaultDate = candidates[0]?.dateIso || new Date().toISOString().slice(0, 10);
+    setEventTitle(report.title.slice(0, 100));
+    setEventDate(defaultDate);
+    setEventDesc(report.summary.slice(0, 500));
+    setShowCalendarModal(true);
+  };
+
+  const handleExportIcs = () => {
+    if (!eventDate) return;
+    const ics = buildIcsContent({
+      title: eventTitle || report?.title || 'PDFSmart Reminder',
+      dateIso: eventDate,
+      description: eventDesc,
+    });
+    downloadIcsFile(ics, eventTitle || file?.name || 'reminder');
+    setShowCalendarModal(false);
+    setSavedNotice(
+      language === 'hi'
+        ? 'कैलेंडर रिमाइंडर (.ics) डाउनलोड हो गया — इसे कैलेंडर में खोलकर जोड़ें।'
+        : 'Calendar reminder (.ics) downloaded — open it to add to your phone calendar.',
+    );
+  };
+
+  const handleOpenHistoryItem = (item: AiSummaryHistoryRecord) => {
+    stopSpeaking();
+    setIsSpeaking(false);
+    const chosenLang: Language = item.reports[language]
+      ? language
+      : item.reports[item.primaryLang]
+        ? item.primaryLang
+        : item.reports.en
+          ? 'en'
+          : 'hi';
+    const chosenReport = item.reports[chosenLang];
+    if (!chosenReport) return;
+
+    summaryReqIdRef.current += 1;
+    reportsCacheRef.current = {...item.reports};
+    activeHistoryIdRef.current = item.id;
+    pdfBytesRef.current = null;
+    setFile(null);
+    setPageCount(item.pageCount);
+    setPreviewUrl(null);
+    setExtractedText('');
+    setPasteMode(false);
+    setNeedsOcr(false);
+    setHistoryViewName(item.fileName);
+    setReport(chosenReport);
+    setReportLang(chosenLang);
+    setError(null);
+    setSavedNotice(null);
+    setTruncatedWarning(null);
+    setShowHistory(false);
+  };
+
+  const handleDeleteHistoryItem = async (id: string) => {
+    await deleteAiSummaryHistory(id);
+    setHistoryItems((prev) => prev.filter((h) => h.id !== id));
+    if (activeHistoryIdRef.current === id) {
+      activeHistoryIdRef.current = null;
+    }
+  };
+
+  const handleClearHistory = async () => {
+    await clearAllAiSummaryHistory();
+    setHistoryItems([]);
+    activeHistoryIdRef.current = null;
+  };
+
   const buildReportBlob = async (): Promise<{blob: Blob; name: string; pageCount: number} | null> => {
     if (!report) return null;
-    const srcName = file ? file.name : 'Notes.pdf';
+    const srcName = file?.name || historyViewName || 'Notes.pdf';
     const built = await buildSummaryReportPdf(report, srcName, {
       summary: t.aiSummary.summaryHeading,
       keyPoints: t.aiSummary.keyPointsHeading,
@@ -629,6 +800,12 @@ export const AiSummaryScreen: React.FC = () => {
 
   const resetAll = () => {
     ocrCancelledRef.current = true;
+    summaryReqIdRef.current += 1;
+    reportsCacheRef.current = {};
+    activeHistoryIdRef.current = null;
+    stopSpeaking();
+    setIsSpeaking(false);
+    setHistoryViewName(null);
     setFile(null);
     setPageCount(0);
     setPreviewUrl(null);
@@ -644,6 +821,7 @@ export const AiSummaryScreen: React.FC = () => {
     setError(null);
     setSavedNotice(null);
     setShowFullPdfModal(false);
+    setShowCalendarModal(false);
     pdfBytesRef.current = null;
     pdfPasswordRef.current = undefined;
   };
@@ -728,6 +906,76 @@ export const AiSummaryScreen: React.FC = () => {
             <span>{language === 'hi' ? 'AI चैट' : 'AI Chat'}</span>
           </button>
         </div>
+
+        {/* Offline AI Summary History Toggle */}
+        {historyItems.length > 0 && (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowHistory((v) => !v)}
+                className="min-h-[38px] px-3.5 rounded-full bg-white dark:bg-[#1B1636] border border-[#E6E0FA] dark:border-[#352C63] shadow-lavender text-xs font-bold text-[#5B3DF5] dark:text-[#C4B5FD] inline-flex items-center gap-1.5 hover:bg-[#EFEAFF] dark:hover:bg-[#27204B] transition"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>
+                  {language === 'hi'
+                    ? `सेव सारांश (${historyItems.length})`
+                    : `Saved Summaries (${historyItems.length})`}
+                </span>
+              </button>
+              {showHistory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleClearHistory();
+                  }}
+                  className="min-h-[34px] px-3 rounded-full text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                >
+                  {language === 'hi' ? 'सभी हटाएँ' : 'Clear All'}
+                </button>
+              )}
+            </div>
+
+            {showHistory && (
+              <div className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-3 space-y-2 max-h-72 overflow-y-auto shadow-lavender">
+                {historyItems.map((item) => {
+                  const previewReport = item.reports[language] || item.reports[item.primaryLang] || item.reports.en || item.reports.hi;
+                  if (!previewReport) return null;
+                  const langs = Object.keys(item.reports).map((l) => l.toUpperCase()).join(' · ');
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-xl border border-[#F0ECFF] dark:border-[#2B244E] bg-[#F8F6FF] dark:bg-[#120E24] p-3 flex items-start justify-between gap-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleOpenHistoryItem(item)}
+                        className="text-left min-w-0 flex-1"
+                      >
+                        <p className="text-xs font-extrabold text-[#17132B] dark:text-white truncate">
+                          {previewReport.title}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[#6B638C] dark:text-[#A69DC9] truncate">
+                          {item.fileName} · {langs} · {formatDate(item.updatedAt, language)}
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void handleDeleteHistoryItem(item.id);
+                        }}
+                        aria-label={t.delete}
+                        className="min-h-[34px] min-w-[34px] rounded-full text-[#9E96BA] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {!isOnline && (
@@ -738,8 +986,8 @@ export const AiSummaryScreen: React.FC = () => {
           <WifiOff className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
           <span>
             {language === 'hi'
-              ? 'आप अभी ऑफ़लाइन हैं। AI दस्तावेज़ सारांश ऑफ़लाइन काम नहीं करता — कृपया इंटरनेट से जुड़ें। आपके 14 स्थानीय PDF टूल ऑफ़लाइन उपलब्ध हैं।'
-              : 'You are currently offline. AI Document Summary requires an active internet connection and cannot run offline. Your 14 local PDF tools remain available offline.'}
+              ? 'आप अभी ऑफ़लाइन हैं। AI दस्तावेज़ सारांश ऑफ़लाइन काम नहीं करता — कृपया इंटरनेट से जुड़ें। आपके 16 स्थानीय PDF टूल ऑफ़लाइन उपलब्ध हैं।'
+              : 'You are currently offline. AI Document Summary requires an active internet connection and cannot run offline. Your 16 local PDF tools remain available offline.'}
           </span>
         </div>
       )}
@@ -836,7 +1084,7 @@ export const AiSummaryScreen: React.FC = () => {
       )}
 
       {/* Upload or Paste Entry */}
-      {!file && !pasteMode ? (
+      {!file && !pasteMode && !report ? (
         <div className="space-y-4">
           <FileDropzone
             accept="application/pdf,.pdf"
@@ -859,6 +1107,7 @@ export const AiSummaryScreen: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Column: Document Preview */}
+          {(file || pasteMode) && (
           <section className="lg:col-span-5 rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-4 sm:p-5 shadow-lavender space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm sm:text-base font-bold text-[#17132B] dark:text-white">
@@ -1039,9 +1288,10 @@ export const AiSummaryScreen: React.FC = () => {
               <span>{analyzing ? t.aiSummary.analyzing : t.aiSummary.generateBtn}</span>
             </button>
           </section>
+          )}
 
           {/* Right Column: Elevated AI Summary Card + Action Pills */}
-          <section className="lg:col-span-7 space-y-4">
+          <section className={`${file || pasteMode ? 'lg:col-span-7' : 'lg:col-span-12 max-w-3xl mx-auto w-full'} space-y-4`}>
             {!report && !analyzing && (
               <div className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-8 text-center space-y-3 shadow-lavender">
                 <div className="w-12 h-12 rounded-2xl bg-[#EFEAFF] dark:bg-[#28204F] text-[#5B3DF5] dark:text-[#A78BFA] flex items-center justify-center mx-auto">
@@ -1193,22 +1443,24 @@ export const AiSummaryScreen: React.FC = () => {
 
                   {/* Full-Width Royal Purple Primary CTA */}
                   <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void openFullPdfViewer();
-                      }}
-                      className="flex-1 min-h-[48px] px-5 rounded-full bg-[#5B3DF5] hover:bg-[#4F32E0] text-white text-sm font-bold shadow-md shadow-[#5B3DF5]/25 active:scale-[0.98] transition inline-flex items-center justify-center gap-2 whitespace-nowrap"
-                    >
-                      <Eye className="w-4 h-4 shrink-0" />
-                      <span>{language === 'hi' ? 'पूरा PDF देखें' : 'View Full PDF'}</span>
-                    </button>
+                    {file && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void openFullPdfViewer();
+                        }}
+                        className="flex-1 min-h-[48px] px-5 rounded-full bg-[#5B3DF5] hover:bg-[#4F32E0] text-white text-sm font-bold shadow-md shadow-[#5B3DF5]/25 active:scale-[0.98] transition inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                      >
+                        <Eye className="w-4 h-4 shrink-0" />
+                        <span>{language === 'hi' ? 'पूरा PDF देखें' : 'View Full PDF'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
                         void handleDownloadReport();
                       }}
-                      className="min-h-[48px] px-5 rounded-full bg-[#EFEAFF] dark:bg-[#28204F] hover:bg-[#E4DCFF] dark:hover:bg-[#322866] text-[#5B3DF5] dark:text-[#DDD6FE] text-sm font-bold active:scale-[0.98] transition inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                      className={`${file ? '' : 'flex-1'} min-h-[48px] px-5 rounded-full bg-[#EFEAFF] dark:bg-[#28204F] hover:bg-[#E4DCFF] dark:hover:bg-[#322866] text-[#5B3DF5] dark:text-[#DDD6FE] text-sm font-bold active:scale-[0.98] transition inline-flex items-center justify-center gap-2 whitespace-nowrap`}
                     >
                       <Download className="w-4 h-4 shrink-0" />
                       <span>{language === 'hi' ? 'रिपोर्ट PDF' : 'Report PDF'}</span>
@@ -1218,6 +1470,48 @@ export const AiSummaryScreen: React.FC = () => {
 
                 {/* Horizontal Action Pills Below Card */}
                 <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                  <button
+                    type="button"
+                    onClick={handleWhatsAppShare}
+                    className="min-h-[42px] px-4 rounded-full bg-[#ECFDF5] dark:bg-[#0B2E24] border border-[#A7F3D0] dark:border-emerald-900/60 shadow-lavender text-[#059669] dark:text-[#34D399] text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 hover:bg-[#D1FAE5] dark:hover:bg-[#0F3D30] transition"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>{language === 'hi' ? 'WhatsApp शेयर' : 'WhatsApp'}</span>
+                  </button>
+
+                  {isSpeechSynthesisSupported() && (
+                    <button
+                      type="button"
+                      onClick={handleToggleSpeak}
+                      className={`min-h-[42px] px-4 rounded-full border shadow-lavender text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition ${
+                        isSpeaking
+                          ? 'bg-[#5B3DF5] text-white border-[#5B3DF5]'
+                          : 'bg-white dark:bg-[#1B1636] border-[#E6E0FA] dark:border-[#2C2552] text-[#17132B] dark:text-white hover:bg-[#EFEAFF] dark:hover:bg-[#27204B]'
+                      }`}
+                    >
+                      {isSpeaking ? (
+                        <>
+                          <Square className="w-3.5 h-3.5 fill-current" />
+                          <span>{language === 'hi' ? 'रोकें' : 'Stop'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-4 h-4 text-[#5B3DF5] dark:text-[#A78BFA]" />
+                          <span>{language === 'hi' ? 'सुनें' : 'Listen'}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleOpenCalendarModal}
+                    className="min-h-[42px] px-4 rounded-full bg-white dark:bg-[#1B1636] border border-[#E6E0FA] dark:border-[#2C2552] shadow-lavender text-[#17132B] dark:text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 hover:bg-[#EFEAFF] dark:hover:bg-[#27204B] transition"
+                  >
+                    <CalendarPlus className="w-4 h-4 text-[#5B3DF5] dark:text-[#A78BFA]" />
+                    <span>{language === 'hi' ? 'कैलेंडर रिमाइंडर' : 'Add to Calendar'}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -1405,6 +1699,102 @@ export const AiSummaryScreen: React.FC = () => {
               className="w-full min-h-[48px] rounded-full bg-[#5B3DF5] hover:bg-[#4F32E0] text-white text-sm font-bold shadow-md shadow-[#5B3DF5]/25 transition"
             >
               {t.aiSummary.saveToFolder} ({selectedFolder})
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Add to Calendar (.ics) Modal */}
+      {showCalendarModal && report && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0E0B1A]/60 backdrop-blur-sm p-0 sm:p-4">
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#1B1636] border border-[#EDE8FF] dark:border-[#2C2552] p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-extrabold text-[#17132B] dark:text-white inline-flex items-center gap-2">
+                <CalendarPlus className="w-5 h-5 text-[#5B3DF5] dark:text-[#A78BFA]" />
+                <span>{language === 'hi' ? 'कैलेंडर रिमाइंडर जोड़ें' : 'Add Calendar Reminder'}</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowCalendarModal(false)}
+                aria-label={t.close}
+                className="min-h-[40px] min-w-[40px] rounded-full hover:bg-[#EFEAFF] dark:hover:bg-[#241E46] flex items-center justify-center text-[#6B638C]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {extractEventCandidates(report).length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold text-[#6B638C] dark:text-[#A69DC9]">
+                  {language === 'hi' ? 'दस्तावेज़ से मिली तारीखें:' : 'Dates found in document:'}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {extractEventCandidates(report).map((c) => (
+                    <button
+                      key={c.dateIso}
+                      type="button"
+                      onClick={() => {
+                        setEventDate(c.dateIso);
+                        setEventTitle(`${report.documentType}: ${c.label}`.slice(0, 100));
+                      }}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                        eventDate === c.dateIso
+                          ? 'bg-[#5B3DF5] text-white border-[#5B3DF5]'
+                          : 'bg-[#F8F6FF] dark:bg-[#120E24] text-[#4C4370] dark:text-[#DDD6FE] border-[#E6E0FA] dark:border-[#352C63]'
+                      }`}
+                    >
+                      {c.label} · {c.dateIso}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[#544B7A] dark:text-[#C4B5FD]">
+                  {language === 'hi' ? 'इवेंट का नाम' : 'Event Title'}
+                </label>
+                <input
+                  type="text"
+                  value={eventTitle}
+                  onChange={(e) => setEventTitle(e.target.value)}
+                  className="w-full min-h-[44px] px-3.5 rounded-2xl border border-[#E6E0FA] dark:border-[#352C63] bg-[#F8F6FF] dark:bg-[#120E24] text-sm text-[#17132B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#5B3DF5]/30"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[#544B7A] dark:text-[#C4B5FD]">
+                  {language === 'hi' ? 'तारीख' : 'Date'}
+                </label>
+                <input
+                  type="date"
+                  value={eventDate}
+                  onChange={(e) => setEventDate(e.target.value)}
+                  className="w-full min-h-[44px] px-3.5 rounded-2xl border border-[#E6E0FA] dark:border-[#352C63] bg-[#F8F6FF] dark:bg-[#120E24] text-sm text-[#17132B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#5B3DF5]/30"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[#544B7A] dark:text-[#C4B5FD]">
+                  {language === 'hi' ? 'विवरण (वैकल्पिक)' : 'Notes (optional)'}
+                </label>
+                <textarea
+                  rows={2}
+                  value={eventDesc}
+                  onChange={(e) => setEventDesc(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E6E0FA] dark:border-[#352C63] bg-[#F8F6FF] dark:bg-[#120E24] text-xs text-[#17132B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#5B3DF5]/30"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={!eventDate}
+              onClick={handleExportIcs}
+              className="w-full min-h-[48px] rounded-full bg-[#5B3DF5] hover:bg-[#4F32E0] text-white text-sm font-bold shadow-md shadow-[#5B3DF5]/25 disabled:opacity-40 transition"
+            >
+              {language === 'hi' ? 'कैलेंडर फ़ाइल (.ics) डाउनलोड करें' : 'Download Calendar File (.ics)'}
             </button>
           </div>
         </div>

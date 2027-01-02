@@ -20,7 +20,9 @@ export type ToolId =
   | 'signature'
   | 'protect-pdf'
   | 'unlock-pdf'
-  | 'passport-photo';
+  | 'passport-photo'
+  | 'id-card'
+  | 'redact-pdf';
 
 export interface ToolDefinition {
   id: ToolId;
@@ -54,6 +56,17 @@ export interface AiSummaryReport {
   keyPoints: string[];
   importantInfo: {label: string; value: string}[];
   keywords: string[];
+}
+
+export interface AiSummaryHistoryRecord {
+  id: string;
+  fileName: string;
+  fileSize: number;
+  pageCount: number;
+  createdAt: number;
+  updatedAt: number;
+  primaryLang: Language;
+  reports: Partial<Record<Language, AiSummaryReport>>;
 }
 
 export interface AiChatFact {

@@ -48,6 +48,10 @@ const UnlockPdfTool = lazy(() => import('./components/tools/UnlockPdfTool').then
 const PassportPhotoTool = lazy(() =>
   import('./components/tools/PassportPhotoTool').then((m) => ({default: m.PassportPhotoTool})),
 );
+const IdCardTool = lazy(() => import('./components/tools/IdCardTool').then((m) => ({default: m.IdCardTool})));
+const RedactPdfTool = lazy(() =>
+  import('./components/tools/RedactPdfTool').then((m) => ({default: m.RedactPdfTool})),
+);
 
 const ChunkFallback: React.FC<{label: string}> = ({label}) => (
   <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 flex flex-col items-center justify-center gap-3 text-center">
@@ -88,6 +92,10 @@ const ToolRenderer: React.FC<{toolId: ToolId}> = ({toolId}) => {
       return <UnlockPdfTool />;
     case 'passport-photo':
       return <PassportPhotoTool />;
+    case 'id-card':
+      return <IdCardTool />;
+    case 'redact-pdf':
+      return <RedactPdfTool />;
   }
 };
 

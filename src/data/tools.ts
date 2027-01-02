@@ -105,6 +105,21 @@ export const TOOLS: ToolDefinition[] = [
     accentBg: 'bg-gradient-to-br from-[#C084FC] to-[#9333EA] shadow-sm shadow-fuchsia-500/25',
     accentText: 'text-white',
   },
+  {
+    id: 'id-card',
+    category: 'convert',
+    iconName: 'CreditCard',
+    accentBg: 'bg-gradient-to-br from-[#06B6D4] to-[#0E7490] shadow-sm shadow-cyan-500/25',
+    accentText: 'text-white',
+    isQuickAction: true,
+  },
+  {
+    id: 'redact-pdf',
+    category: 'security',
+    iconName: 'EyeOff',
+    accentBg: 'bg-gradient-to-br from-[#475569] to-[#0F172A] shadow-sm shadow-slate-500/25',
+    accentText: 'text-white',
+  },
 ];
 
 export const TOOL_CATEGORIES = ['all', 'convert', 'organize', 'edit', 'scan', 'security'] as const;

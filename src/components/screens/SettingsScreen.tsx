@@ -300,9 +300,9 @@ export const SettingsScreen: React.FC = () => {
                 language === 'hi' ? (
                   <>
                     <p>
-                      <strong>लोकल-फर्स्ट प्रोसेसिंग:</strong> PDFSmart India के सभी 14 मुख्य PDF टूल (मर्ज, स्प्लिट,
-                      कम्प्रेस, कन्वर्ट, स्कैन, OCR, वॉटरमार्क, एनोटेट, साइन, प्रोटेक्ट, अनलॉक, पासपोर्ट फोटो) सीधे
-                      आपके ब्राउज़र में प्रोसेस होते हैं।
+                      <strong>लोकल-फर्स्ट प्रोसेसिंग:</strong> PDFSmart India के सभी 16 मुख्य PDF टूल (मर्ज, स्प्लिट,
+                      कम्प्रेस, कन्वर्ट, स्कैन, OCR, वॉटरमार्क, एनोटेट, साइन, प्रोटेक्ट, अनलॉक, पासपोर्ट फोटो, ID कार्ड,
+                      मास्क/रेडैक्ट) सीधे आपके ब्राउज़र में प्रोसेस होते हैं।
                     </p>
                     <p>
                       <strong>वैकल्पिक AI सारांश और AI चैट:</strong> केवल तभी जब आप स्पष्ट रूप से सहमति देते हैं और AI
@@ -328,9 +328,9 @@ export const SettingsScreen: React.FC = () => {
                 ) : (
                   <>
                     <p>
-                      <strong>Local-First Processing:</strong> PDFSmart India processes all 14 core PDF tools (merge,
-                      split, compress, convert, scan, OCR, watermark, annotate, sign, protect, unlock, passport photo)
-                      directly inside your browser.
+                      <strong>Local-First Processing:</strong> PDFSmart India processes all 16 core PDF tools (merge,
+                      split, compress, convert, scan, OCR, watermark, annotate, sign, protect, unlock, passport photo,
+                      ID card, redact/mask) directly inside your browser.
                     </p>
                     <p>
                       <strong>Optional AI Summary &amp; AI Chat with PDF:</strong> Only when you explicitly grant
