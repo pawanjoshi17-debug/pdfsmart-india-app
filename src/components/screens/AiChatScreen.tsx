@@ -637,7 +637,7 @@ export const AiChatScreen: React.FC = () => {
             </button>
             <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#17132B] dark:text-white truncate leading-tight">
-                {language === 'hi' ? 'AI PDF सहायक — AI चैट' : 'AI PDF Assistant — Chat'}
+                {language === 'hi' ? 'AI सहायक' : 'AI Assistant'}
               </h1>
               {activeDoc ? (
                 <div className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EFEAFF] dark:bg-[#28204F] text-[11px] font-semibold text-[#5B3DF5] dark:text-[#DDD6FE] max-w-full">
@@ -656,6 +656,7 @@ export const AiChatScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={handleClearConversation}
+                aria-label={t.aiChat.clearChat}
                 className="min-h-[38px] px-3 rounded-full bg-white dark:bg-[#1B1636] border border-[#EDE8FF] dark:border-[#2C2552] shadow-lavender text-[#4C4370] dark:text-[#DDD6FE] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap hover:bg-[#EFEAFF] dark:hover:bg-[#27204B] transition"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -664,6 +665,7 @@ export const AiChatScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={handleNewPdfChat}
+                aria-label={t.aiChat.newPdfChat}
                 className="min-h-[38px] px-3 rounded-full bg-[#5B3DF5] hover:bg-[#4F32E0] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm shadow-[#5B3DF5]/25 transition"
               >
                 <FilePlus2 className="w-3.5 h-3.5" />

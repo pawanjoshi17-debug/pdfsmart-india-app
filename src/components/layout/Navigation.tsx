@@ -45,7 +45,7 @@ export const TopBar: React.FC<NavigationProps> = ({activeTab, onSelectTab}) => {
             [
               {id: 'home', label: t.navHome},
               {id: 'tools', label: t.navTools},
-              {id: 'ai-summary', label: t.navAi},
+              {id: 'ai-summary', label: language === 'hi' ? 'AI सहायक' : 'AI Assistant'},
               {id: 'files', label: t.navFiles},
               {id: 'settings', label: t.navSettings},
             ] as {id: MainTab; label: string}[]

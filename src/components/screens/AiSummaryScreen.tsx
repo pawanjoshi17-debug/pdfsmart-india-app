@@ -666,7 +666,7 @@ export const AiSummaryScreen: React.FC = () => {
             </button>
             <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#17132B] dark:text-white truncate leading-tight">
-                {language === 'hi' ? 'AI PDF सहायक — AI समरी' : 'AI PDF Assistant — Summary'}
+                {language === 'hi' ? 'AI सहायक' : 'AI Assistant'}
               </h1>
               {file ? (
                 <div className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EFEAFF] dark:bg-[#28204F] text-[11px] font-semibold text-[#5B3DF5] dark:text-[#DDD6FE] max-w-full">
@@ -684,6 +684,7 @@ export const AiSummaryScreen: React.FC = () => {
             <button
               type="button"
               onClick={resetAll}
+              aria-label={t.reset}
               className="min-h-[38px] px-3 rounded-full bg-white dark:bg-[#1B1636] border border-[#EDE8FF] dark:border-[#2C2552] shadow-lavender text-[#4C4370] dark:text-[#DDD6FE] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 hover:bg-[#EFEAFF] dark:hover:bg-[#27204B] transition"
             >
               <RotateCcw className="w-3.5 h-3.5" />
