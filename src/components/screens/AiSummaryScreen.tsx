@@ -261,16 +261,22 @@ export const AiSummaryScreen: React.FC = () => {
   const pdfPasswordRef = useRef<string | undefined>(undefined);
   const ocrCancelledRef = useRef(false);
   const consentCardRef = useRef<HTMLDivElement>(null);
+  const reportsCacheRef = useRef<Partial<Record<Language, AiSummaryReport>>>({});
+  const summaryReqIdRef = useRef(0);
+  const lastAutoLangRef = useRef<Language>(language);
 
   useEffect(() => {
     return () => {
       ocrCancelledRef.current = true;
       pdfBytesRef.current = null;
       pdfPasswordRef.current = undefined;
+      summaryReqIdRef.current += 1;
     };
   }, []);
 
   const loadPdfForSummary = async (selected: File, existingBytes?: ArrayBuffer, password?: string) => {
+    summaryReqIdRef.current += 1;
+    reportsCacheRef.current = {};
     setError(null);
     setReport(null);
     setNeedsOcr(false);
@@ -426,6 +432,18 @@ export const AiSummaryScreen: React.FC = () => {
 
   const handleGenerateSummary = async (overrideLang?: Language) => {
     const targetLang = overrideLang ?? language;
+    const text = extractedText.trim();
+
+    if (overrideLang) {
+      const cached = reportsCacheRef.current[targetLang];
+      if (cached) {
+        setError(null);
+        setReport(cached);
+        setReportLang(targetLang);
+        return;
+      }
+    }
+
     if (!isOnline) {
       setError(
         targetLang === 'hi'
@@ -436,15 +454,24 @@ export const AiSummaryScreen: React.FC = () => {
     }
     if (!consentGranted) {
       setHighlightConsent(true);
-      setError(t.aiChat.consentRequiredAlert);
+      setError(
+        targetLang === 'hi'
+          ? 'कृपया आगे बढ़ने से पहले दस्तावेज़ का टेक्स्ट Gemini AI को भेजने की सहमति दें।'
+          : 'Please tick the consent box before sending extracted text to Gemini AI.',
+      );
       consentCardRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
       return;
     }
-    const text = extractedText.trim();
     if (text.length < 15) {
       setError(t.aiSummary.noTextLayer);
       return;
     }
+
+    if (!overrideLang) {
+      reportsCacheRef.current = {};
+    }
+    const reqId = ++summaryReqIdRef.current;
+
     setError(null);
     setSavedNotice(null);
     setHighlightConsent(false);
@@ -461,11 +488,14 @@ export const AiSummaryScreen: React.FC = () => {
         }),
       });
       const data = await res.json().catch(() => null);
+      if (reqId !== summaryReqIdRef.current) return;
       if (!res.ok || !data) {
         setError(data?.error || t.errGeneric);
         return;
       }
-      setReport(data as AiSummaryReport);
+      const nextReport = data as AiSummaryReport;
+      reportsCacheRef.current[targetLang] = nextReport;
+      setReport(nextReport);
       setReportLang(targetLang);
       if (data.meta?.truncated) {
         setTruncatedWarning(
@@ -475,11 +505,33 @@ export const AiSummaryScreen: React.FC = () => {
         );
       }
     } catch {
+      if (reqId !== summaryReqIdRef.current) return;
       setError(t.errGeneric);
     } finally {
-      setAnalyzing(false);
+      if (reqId === summaryReqIdRef.current) {
+        setAnalyzing(false);
+      }
     }
   };
+
+  // Auto-switch (from cache) or regenerate the displayed AI summary when the user flips EN <-> हिन्दी
+  useEffect(() => {
+    if (language === lastAutoLangRef.current) return;
+    lastAutoLangRef.current = language;
+    if (!report || reportLang === language) return;
+
+    const cached = reportsCacheRef.current[language];
+    if (cached) {
+      setError(null);
+      setReport(cached);
+      setReportLang(language);
+      return;
+    }
+
+    if (consentGranted && isOnline && extractedText.trim().length >= 15) {
+      void handleGenerateSummary(language);
+    }
+  }, [language, report, reportLang, consentGranted, isOnline, extractedText]);
 
   const buildReportBlob = async (): Promise<{blob: Blob; name: string; pageCount: number} | null> => {
     if (!report) return null;
@@ -967,7 +1019,9 @@ export const AiSummaryScreen: React.FC = () => {
                   className="mt-0.5 w-4 h-4 rounded accent-[#5B3DF5] shrink-0"
                 />
                 <span className="text-xs font-bold text-[#17132B] dark:text-white leading-snug">
-                  {t.aiChat.consentCheckbox}
+                  {language === 'hi'
+                    ? 'मैं समझता/समझती हूँ और इस AI सारांश के लिए अपलोड किए गए PDF का निकाला गया टेक्स्ट Gemini AI को भेजने की सहमति देता/देती हूँ।'
+                    : 'I understand and consent to sending extracted text from the uploaded PDF to Gemini AI to generate this summary.'}
                 </span>
               </label>
             </div>
@@ -1008,10 +1062,31 @@ export const AiSummaryScreen: React.FC = () => {
               </div>
             )}
 
-            {report && (
+            {report && !analyzing && (
               <>
                 {/* Main Elevated Summary Card */}
                 <div className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-5 sm:p-6 shadow-lavender space-y-5">
+                  {reportLang !== language && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8F6FF] dark:bg-[#241E46] border border-[#E6E0FA] dark:border-[#352C63] px-3 py-2 text-xs">
+                      <span className="text-[#4C4370] dark:text-[#DDD6FE] font-medium">
+                        {language === 'hi'
+                          ? 'यह सारांश अभी अंग्रेज़ी में है।'
+                          : 'This summary is currently in Hindi.'}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!isOnline && !reportsCacheRef.current[language]}
+                        onClick={() => {
+                          void handleGenerateSummary(language);
+                        }}
+                        className="px-3 py-1 rounded-full bg-[#5B3DF5] text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
+                      >
+                        <Languages className="w-3.5 h-3.5" />
+                        <span>{language === 'hi' ? 'हिन्दी में दिखाएँ' : 'Show in English'}</span>
+                      </button>
+                    </div>
+                  )}
+
                   {/* Purple Sparkle Header */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0">
