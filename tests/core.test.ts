@@ -12,6 +12,7 @@ import {
   formatSummaryForWhatsApp,
   parseDateToIso,
 } from '../src/lib/aiActions.ts';
+import {SCAN_FILTERS, formatDefaultScanDocName, sanitizePdfBaseName} from '../src/lib/scanFilters.ts';
 
 test('formatBytes formats zero, KB, MB cleanly', () => {
   assert.equal(formatBytes(0), '0 B');
@@ -179,4 +180,12 @@ test('formatSummaryForWhatsApp and buildWhatsAppShareUrl format EN and HI messag
   assert.ok(hiText.includes('PDFSmart India AI से तैयार'));
   const waUrl = buildWhatsAppShareUrl(hiText);
   assert.ok(waUrl.startsWith('https://wa.me/?text='));
+});
+
+test('scanFilters defines all 6 presets and formats/sanitizes default scan doc names', () => {
+  const ids = SCAN_FILTERS.map((f) => f.id);
+  assert.deepEqual(ids, ['no_shadow', 'original', 'lighten', 'magic_color', 'grayscale', 'bw']);
+  assert.equal(formatDefaultScanDocName(new Date(2027, 1, 1, 21, 49)), 'New Doc 01-02-2027 21.49');
+  assert.equal(sanitizePdfBaseName('  My/Scan:Doc*2027  '), 'MyScanDoc2027');
+  assert.ok(sanitizePdfBaseName('   ').startsWith('New Doc '));
 });

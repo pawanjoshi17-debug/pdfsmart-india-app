@@ -1,17 +1,44 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Camera, Check, Plus, RotateCw, Scan, Trash2, Upload, VideoOff} from 'lucide-react';
+import {
+  ArrowLeft,
+  Camera,
+  Check,
+  Copy,
+  Eraser,
+  FileText,
+  Loader2,
+  PenTool,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Scan,
+  Trash2,
+  Undo2,
+  Upload,
+  VideoOff,
+  X,
+} from 'lucide-react';
 import {PDFDocument} from 'pdf-lib';
+import {createWorker} from 'tesseract.js';
 import {useApp} from '../../context/AppContext';
 import {canvasToBlob, loadImageElement, validateImageFile} from '../../lib/fileUtils';
+import {
+  SCAN_FILTERS,
+  ScanFilterId,
+  applyScanFilterToCanvas,
+  formatDefaultScanDocName,
+  sanitizePdfBaseName,
+} from '../../lib/scanFilters';
+import {getSavedSignatures} from '../../lib/storage';
 import {ProgressOverlay} from '../common/ProgressOverlay';
 import {ResultCard} from '../common/ResultCard';
 import {ToolShell} from '../common/ToolShell';
 
-type FilterMode = 'original' | 'color' | 'grayscale' | 'bw';
+type EditorStage = 'capture' | 'crop' | 'enhance';
 
 interface Point {
   x: number; // normalized 0..1
-  y: number; // normalized 0..1
+  y: number;
 }
 
 interface ScannedPage {
@@ -20,9 +47,22 @@ interface ScannedPage {
   blob: Blob;
 }
 
+interface Stroke {
+  points: Point[];
+  color: string;
+  width: number;
+  isHighlight: boolean;
+}
+
+interface PlacedSignature {
+  dataUrl: string;
+  x: number; // normalized 0..1 center
+  y: number;
+  w: number; // normalized width
+}
+
 /**
- * Computes projective 3x3 homography matrix mapping unit square [0..1]^2 -> quad [tl, tr, br, bl]
- * so we can inverse-sample every output pixel cleanly without distortion.
+ * Computes projective 3x3 homography matrix mapping unit square [0..1]^2 -> quad [tl, tr, br, bl].
  */
 function computeSquareToQuadHomography(tl: Point, tr: Point, br: Point, bl: Point): number[] {
   const dx1 = tr.x - br.x;
@@ -36,19 +76,19 @@ function computeSquareToQuadHomography(tl: Point, tr: Point, br: Point, bl: Poin
   const g = (dx3 * dy2 - dx2 * dy3) / det;
   const h = (dx1 * dy3 - dx3 * dy1) / det;
 
-  const a = tr.x - tl.x + g * tr.x;
-  const b = bl.x - tl.x + h * bl.x;
-  const c = tl.x;
-  const d = tr.y - tl.y + g * tr.y;
-  const e = bl.y - tl.y + h * bl.y;
-  const f = tl.y;
-
-  return [a, b, c, d, e, f, g, h, 1];
+  return [
+    tr.x - tl.x + g * tr.x,
+    bl.x - tl.x + h * bl.x,
+    tl.x,
+    tr.y - tl.y + g * tr.y,
+    bl.y - tl.y + h * bl.y,
+    tl.y,
+    g,
+    h,
+    1,
+  ];
 }
 
-/**
- * Simple automatic document edge detection using luminance + gradient bounding box on downscaled image.
- */
 function detectDocumentCorners(img: HTMLImageElement): [Point, Point, Point, Point] {
   const w = 160;
   const h = Math.max(80, Math.round((img.naturalHeight / img.naturalWidth) * w));
@@ -56,14 +96,14 @@ function detectDocumentCorners(img: HTMLImageElement): [Point, Point, Point, Poi
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d');
-  if (!ctx) {
-    return [
-      {x: 0.08, y: 0.08},
-      {x: 0.92, y: 0.08},
-      {x: 0.92, y: 0.92},
-      {x: 0.08, y: 0.92},
-    ];
-  }
+  const fallback: [Point, Point, Point, Point] = [
+    {x: 0.06, y: 0.06},
+    {x: 0.94, y: 0.06},
+    {x: 0.94, y: 0.94},
+    {x: 0.06, y: 0.94},
+  ];
+  if (!ctx) return fallback;
+
   ctx.drawImage(img, 0, 0, w, h);
   const data = ctx.getImageData(0, 0, w, h).data;
   const gray = new Float32Array(w * h);
@@ -75,7 +115,6 @@ function detectDocumentCorners(img: HTMLImageElement): [Point, Point, Point, Poi
   }
   mean /= w * h;
 
-  // Threshold slightly above average brightness to isolate bright paper against darker background
   const thresh = Math.min(220, Math.max(115, mean + 12));
   let minX = w;
   let maxX = 0;
@@ -99,12 +138,7 @@ function detectDocumentCorners(img: HTMLImageElement): [Point, Point, Point, Poi
   }
 
   if (hits < w * h * 0.08 || maxX - minX < w * 0.3 || maxY - minY < h * 0.3) {
-    return [
-      {x: 0.08, y: 0.08},
-      {x: 0.92, y: 0.08},
-      {x: 0.92, y: 0.92},
-      {x: 0.08, y: 0.92},
-    ];
+    return fallback;
   }
 
   const l = Math.max(0.02, minX / w);
@@ -120,20 +154,63 @@ function detectDocumentCorners(img: HTMLImageElement): [Point, Point, Point, Poi
   ];
 }
 
+function rotateCanvas90Left(src: HTMLCanvasElement): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = src.height;
+  out.height = src.width;
+  const ctx = out.getContext('2d');
+  if (ctx) {
+    ctx.translate(0, out.height);
+    ctx.rotate(-Math.PI / 2);
+    ctx.drawImage(src, 0, 0);
+  }
+  return out;
+}
+
 export const DocumentScannerTool: React.FC = () => {
-  const {t, addRecentFile} = useApp();
+  const {t, language, addRecentFile} = useApp();
+  const [stage, setStage] = useState<EditorStage>('capture');
+  const [docName, setDocName] = useState(() => formatDefaultScanDocName());
+  const [editingTitle, setEditingTitle] = useState(false);
+
   const [cameraActive, setCameraActive] = useState(false);
   const [sourceUrl, setSourceUrl] = useState<string | null>(null);
   const [corners, setCorners] = useState<[Point, Point, Point, Point]>([
-    {x: 0.08, y: 0.08},
-    {x: 0.92, y: 0.08},
-    {x: 0.92, y: 0.92},
-    {x: 0.08, y: 0.92},
+    {x: 0.06, y: 0.06},
+    {x: 0.94, y: 0.06},
+    {x: 0.94, y: 0.94},
+    {x: 0.06, y: 0.94},
   ]);
   const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
-  const [rotation, setRotation] = useState(0);
-  const [filter, setFilter] = useState<FilterMode>('color');
-  const [processedPreview, setProcessedPreview] = useState<{dataUrl: string; blob: Blob} | null>(null);
+
+  // Enhance stage state (CamScanner-style full dark editor)
+  const [filter, setFilter] = useState<ScanFilterId>('magic_color');
+  const [enhancedUrl, setEnhancedUrl] = useState<string | null>(null);
+  const [filterThumbs, setFilterThumbs] = useState<Partial<Record<ScanFilterId, string>>>({});
+  const [filterBusy, setFilterBusy] = useState(false);
+
+  // Inline Markup state
+  const [markupActive, setMarkupActive] = useState(false);
+  const [markupColor, setMarkupColor] = useState('#1D4ED8');
+  const [markupHighlight, setMarkupHighlight] = useState(false);
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [activeStroke, setActiveStroke] = useState<Stroke | null>(null);
+
+  // Inline Signature state
+  const [showSigModal, setShowSigModal] = useState(false);
+  const [placedSig, setPlacedSig] = useState<PlacedSignature | null>(null);
+  const [draggingSig, setDraggingSig] = useState(false);
+  const sigPadRef = useRef<HTMLCanvasElement>(null);
+  const sigDrawingRef = useRef(false);
+  const sigHasInkRef = useRef(false);
+
+  // Inline OCR ("To Text") state
+  const [showOcrModal, setShowOcrModal] = useState(false);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrText, setOcrText] = useState('');
+  const [ocrCopied, setOcrCopied] = useState(false);
+  const ocrWorkerRef = useRef<Awaited<ReturnType<typeof createWorker>> | null>(null);
+
   const [scannedPages, setScannedPages] = useState<ScannedPage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState({active: false, value: 0, message: ''});
@@ -141,10 +218,13 @@ export const DocumentScannerTool: React.FC = () => {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const cropOverlayRef = useRef<HTMLDivElement>(null);
+  const previewOverlayRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraFallbackRef = useRef<HTMLInputElement>(null);
   const sourceUrlRef = useRef<string | null>(null);
+  const warpedCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const filteredCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     sourceUrlRef.current = sourceUrl;
@@ -162,6 +242,18 @@ export const DocumentScannerTool: React.FC = () => {
     return () => {
       stopCamera();
       if (sourceUrlRef.current) URL.revokeObjectURL(sourceUrlRef.current);
+      if (warpedCanvasRef.current) {
+        warpedCanvasRef.current.width = 0;
+        warpedCanvasRef.current.height = 0;
+      }
+      if (filteredCanvasRef.current) {
+        filteredCanvasRef.current.width = 0;
+        filteredCanvasRef.current.height = 0;
+      }
+      if (ocrWorkerRef.current) {
+        void ocrWorkerRef.current.terminate();
+        ocrWorkerRef.current = null;
+      }
     };
   }, []);
 
@@ -207,12 +299,15 @@ export const DocumentScannerTool: React.FC = () => {
     if (sourceUrl) URL.revokeObjectURL(sourceUrl);
     const url = URL.createObjectURL(blob);
     setSourceUrl(url);
-    setRotation(0);
-    setProcessedPreview(null);
+    setStrokes([]);
+    setActiveStroke(null);
+    setPlacedSig(null);
+    setMarkupActive(false);
     setError(null);
     try {
       const img = await loadImageElement(url);
       setCorners(detectDocumentCorners(img));
+      setStage('crop');
     } catch {
       setError(t.errInvalidImage);
     }
@@ -229,9 +324,9 @@ export const DocumentScannerTool: React.FC = () => {
     await loadSourceBlob(file);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (draggingCorner === null || !overlayRef.current) return;
-    const rect = overlayRef.current.getBoundingClientRect();
+  const handleCropPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingCorner === null || !cropOverlayRef.current) return;
+    const rect = cropOverlayRef.current.getBoundingClientRect();
     const x = Math.max(0.01, Math.min(0.99, (e.clientX - rect.left) / rect.width));
     const y = Math.max(0.01, Math.min(0.99, (e.clientY - rect.top) / rect.height));
     setCorners((prev) => {
@@ -241,10 +336,48 @@ export const DocumentScannerTool: React.FC = () => {
     });
   };
 
-  const runWarpAndFilter = async () => {
+  const generateFilterThumbnails = (baseCanvas: HTMLCanvasElement) => {
+    const tw = 96;
+    const th = Math.max(64, Math.round((baseCanvas.height / Math.max(1, baseCanvas.width)) * tw));
+    const thumbBase = document.createElement('canvas');
+    thumbBase.width = tw;
+    thumbBase.height = th;
+    const tctx = thumbBase.getContext('2d');
+    if (!tctx) return;
+    tctx.drawImage(baseCanvas, 0, 0, tw, th);
+
+    const out: Partial<Record<ScanFilterId, string>> = {};
+    const scratch = document.createElement('canvas');
+    for (const meta of SCAN_FILTERS) {
+      applyScanFilterToCanvas(thumbBase, meta.id, scratch);
+      out[meta.id] = scratch.toDataURL('image/jpeg', 0.72);
+    }
+    thumbBase.width = 0;
+    thumbBase.height = 0;
+    scratch.width = 0;
+    scratch.height = 0;
+    setFilterThumbs(out);
+  };
+
+  const applyFilterToWarped = (nextFilter: ScanFilterId) => {
+    const base = warpedCanvasRef.current;
+    if (!base) return;
+    setFilterBusy(true);
+    window.requestAnimationFrame(() => {
+      try {
+        const out = applyScanFilterToCanvas(base, nextFilter, filteredCanvasRef.current ?? undefined);
+        filteredCanvasRef.current = out;
+        setEnhancedUrl(out.toDataURL('image/jpeg', 0.88));
+      } finally {
+        setFilterBusy(false);
+      }
+    });
+  };
+
+  const handleConfirmCrop = async () => {
     if (!sourceUrl) return;
     setError(null);
-    setProgress({active: true, value: 25, message: t.processing});
+    setProgress({active: true, value: 30, message: language === 'hi' ? 'पेज साफ़ किया जा रहा है...' : 'Enhancing scan...'});
 
     try {
       const img = await loadImageElement(sourceUrl);
@@ -265,8 +398,8 @@ export const DocumentScannerTool: React.FC = () => {
       const leftH = Math.hypot((bl.x - tl.x) * srcW, (bl.y - tl.y) * srcH);
       const rightH = Math.hypot((br.x - tr.x) * srcW, (br.y - tr.y) * srcH);
 
-      const outW = Math.max(200, Math.min(1400, Math.round(Math.max(topW, botW))));
-      const outH = Math.max(200, Math.min(1800, Math.round(Math.max(leftH, rightH))));
+      const outW = Math.max(240, Math.min(1300, Math.round(Math.max(topW, botW))));
+      const outH = Math.max(240, Math.min(1700, Math.round(Math.max(leftH, rightH))));
 
       const H = computeSquareToQuadHomography(
         {x: tl.x * srcW, y: tl.y * srcH},
@@ -284,9 +417,9 @@ export const DocumentScannerTool: React.FC = () => {
       const dst = dstImg.data;
 
       for (let y = 0; y < outH; y++) {
-        const v = y / (outH - 1);
+        const v = y / Math.max(1, outH - 1);
         for (let x = 0; x < outW; x++) {
-          const u = x / (outW - 1);
+          const u = x / Math.max(1, outW - 1);
           const denom = H[6] * u + H[7] * v + H[8];
           const sx = (H[0] * u + H[1] * v + H[2]) / denom;
           const sy = (H[3] * u + H[4] * v + H[5]) / denom;
@@ -296,52 +429,29 @@ export const DocumentScannerTool: React.FC = () => {
           const si = (iy * srcW + ix) * 4;
           const di = (y * outW + x) * 4;
 
-          let r = srcData[si];
-          let g = srcData[si + 1];
-          let b = srcData[si + 2];
-
-          if (filter === 'color') {
-            // Boost document contrast & whiten paper slightly
-            r = Math.min(255, Math.max(0, (r - 128) * 1.28 + 142));
-            g = Math.min(255, Math.max(0, (g - 128) * 1.28 + 142));
-            b = Math.min(255, Math.max(0, (b - 128) * 1.28 + 142));
-          } else if (filter === 'grayscale') {
-            const lum = Math.min(255, Math.max(0, (0.299 * r + 0.587 * g + 0.114 * b - 120) * 1.25 + 135));
-            r = g = b = lum;
-          } else if (filter === 'bw') {
-            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-            const bwVal = lum > 142 ? 255 : Math.max(0, (lum - 30) * 0.45);
-            r = g = b = bwVal;
-          }
-
-          dst[di] = r;
-          dst[di + 1] = g;
-          dst[di + 2] = b;
+          dst[di] = srcData[si];
+          dst[di + 1] = srcData[si + 1];
+          dst[di + 2] = srcData[si + 2];
           dst[di + 3] = 255;
         }
       }
-
       warpCtx.putImageData(dstImg, 0, 0);
+      srcCanvas.width = 0;
+      srcCanvas.height = 0;
 
-      // Apply user rotation
-      let finalCanvas = warpCanvas;
-      if (rotation !== 0) {
-        const rot90 = rotation === 90 || rotation === 270;
-        const rc = document.createElement('canvas');
-        rc.width = rot90 ? outH : outW;
-        rc.height = rot90 ? outW : outH;
-        const rctx = rc.getContext('2d');
-        if (rctx) {
-          rctx.translate(rc.width / 2, rc.height / 2);
-          rctx.rotate((rotation * Math.PI) / 180);
-          rctx.drawImage(warpCanvas, -outW / 2, -outH / 2);
-          finalCanvas = rc;
-        }
-      }
+      warpedCanvasRef.current = warpCanvas;
+      const initialFilter: ScanFilterId = filter || 'magic_color';
+      setFilter(initialFilter);
+      generateFilterThumbnails(warpCanvas);
 
-      const blob = await canvasToBlob(finalCanvas, 'image/jpeg', 0.9);
-      const dataUrl = finalCanvas.toDataURL('image/jpeg', 0.85);
-      setProcessedPreview({dataUrl, blob});
+      const enhanced = applyScanFilterToCanvas(warpCanvas, initialFilter, filteredCanvasRef.current ?? undefined);
+      filteredCanvasRef.current = enhanced;
+      setEnhancedUrl(enhanced.toDataURL('image/jpeg', 0.88));
+      setStrokes([]);
+      setActiveStroke(null);
+      setPlacedSig(null);
+      setMarkupActive(false);
+      setStage('enhance');
     } catch {
       setError(t.errGeneric);
     } finally {
@@ -349,19 +459,181 @@ export const DocumentScannerTool: React.FC = () => {
     }
   };
 
-  const addProcessedToPages = () => {
-    if (!processedPreview) return;
-    setScannedPages((prev) => [
-      ...prev,
-      {
-        id: `scan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        dataUrl: processedPreview.dataUrl,
-        blob: processedPreview.blob,
-      },
-    ]);
-    if (sourceUrl) URL.revokeObjectURL(sourceUrl);
-    setSourceUrl(null);
-    setProcessedPreview(null);
+  const handleSelectFilter = (next: ScanFilterId) => {
+    setFilter(next);
+    applyFilterToWarped(next);
+  };
+
+  const handleRotateLeft = () => {
+    if (!warpedCanvasRef.current) return;
+    const rotated = rotateCanvas90Left(warpedCanvasRef.current);
+    warpedCanvasRef.current.width = 0;
+    warpedCanvasRef.current.height = 0;
+    warpedCanvasRef.current = rotated;
+    setStrokes([]);
+    setPlacedSig(null);
+    generateFilterThumbnails(rotated);
+    applyFilterToWarped(filter);
+  };
+
+  // Markup pointer handlers
+  const getPreviewPoint = (clientX: number, clientY: number): Point | null => {
+    const el = previewOverlayRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
+    };
+  };
+
+  const onOverlayPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!markupActive) return;
+    const pt = getPreviewPoint(e.clientX, e.clientY);
+    if (!pt) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setActiveStroke({
+      points: [pt],
+      color: markupHighlight ? '#FACC15' : markupColor,
+      width: markupHighlight ? 0.032 : 0.0055,
+      isHighlight: markupHighlight,
+    });
+  };
+
+  const onOverlayPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pt = getPreviewPoint(e.clientX, e.clientY);
+    if (!pt) return;
+    if (draggingSig && placedSig) {
+      setPlacedSig({...placedSig, x: Math.max(0.1, Math.min(0.9, pt.x)), y: Math.max(0.08, Math.min(0.94, pt.y))});
+      return;
+    }
+    if (activeStroke) {
+      setActiveStroke({...activeStroke, points: [...activeStroke.points, pt]});
+    }
+  };
+
+  const onOverlayPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setDraggingSig(false);
+    if (activeStroke && activeStroke.points.length > 0) {
+      setStrokes((prev) => [...prev, activeStroke]);
+    }
+    setActiveStroke(null);
+  };
+
+  const buildCompositedCanvas = async (): Promise<HTMLCanvasElement> => {
+    const base = filteredCanvasRef.current ?? warpedCanvasRef.current;
+    if (!base) throw new Error('No scanned image');
+    const out = document.createElement('canvas');
+    out.width = base.width;
+    out.height = base.height;
+    const ctx = out.getContext('2d');
+    if (!ctx) return out;
+    ctx.drawImage(base, 0, 0);
+
+    for (const s of strokes) {
+      if (s.points.length === 0) continue;
+      ctx.save();
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = Math.max(2, s.width * out.width);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.globalAlpha = s.isHighlight ? 0.36 : 1;
+      ctx.beginPath();
+      s.points.forEach((pt, idx) => {
+        const px = pt.x * out.width;
+        const py = pt.y * out.height;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      if (s.points.length === 1) {
+        ctx.lineTo(s.points[0].x * out.width + 0.5, s.points[0].y * out.height + 0.5);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (placedSig) {
+      const sigImg = await loadImageElement(placedSig.dataUrl);
+      const sw = placedSig.w * out.width;
+      const sh = (sigImg.naturalHeight / Math.max(1, sigImg.naturalWidth)) * sw;
+      ctx.drawImage(sigImg, placedSig.x * out.width - sw / 2, placedSig.y * out.height - sh / 2, sw, sh);
+    }
+
+    return out;
+  };
+
+  const handleSavePage = async () => {
+    try {
+      const comp = await buildCompositedCanvas();
+      const blob = await canvasToBlob(comp, 'image/jpeg', 0.9);
+      const dataUrl = comp.toDataURL('image/jpeg', 0.85);
+      comp.width = 0;
+      comp.height = 0;
+
+      setScannedPages((prev) => [
+        ...prev,
+        {
+          id: `scan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          dataUrl,
+          blob,
+        },
+      ]);
+
+      if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+      setSourceUrl(null);
+      setEnhancedUrl(null);
+      setStrokes([]);
+      setPlacedSig(null);
+      setMarkupActive(false);
+      setStage('capture');
+    } catch {
+      setError(t.errGeneric);
+    }
+  };
+
+  // Inline OCR ("To Text") directly on enhanced page
+  const handleRunToText = async () => {
+    if (!filteredCanvasRef.current) return;
+    setShowOcrModal(true);
+    setOcrLoading(true);
+    setOcrText('');
+    setOcrCopied(false);
+    try {
+      const comp = await buildCompositedCanvas();
+      const worker = await createWorker('eng+hin');
+      ocrWorkerRef.current = worker;
+      const {data} = await worker.recognize(comp);
+      await worker.terminate();
+      ocrWorkerRef.current = null;
+      comp.width = 0;
+      comp.height = 0;
+      setOcrText((data.text || '').trim());
+    } catch {
+      setOcrText('');
+      setError(t.errGeneric);
+    } finally {
+      setOcrLoading(false);
+    }
+  };
+
+  // Signature pad helpers
+  const clearSigPad = () => {
+    const c = sigPadRef.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    ctx?.clearRect(0, 0, c.width, c.height);
+    sigHasInkRef.current = false;
+  };
+
+  const applyDrawnSignature = () => {
+    const c = sigPadRef.current;
+    if (!c || !sigHasInkRef.current) return;
+    setPlacedSig({dataUrl: c.toDataURL('image/png'), x: 0.72, y: 0.84, w: 0.3});
+    setShowSigModal(false);
   };
 
   const exportScanPdf = async () => {
@@ -388,7 +660,7 @@ export const DocumentScannerTool: React.FC = () => {
       }
       const pdfBytes = await pdfDoc.save();
       const blob = new Blob([new Uint8Array(pdfBytes)], {type: 'application/pdf'});
-      const fileName = `PDFSmart_Scan_${new Date().toISOString().slice(0, 10)}.pdf`;
+      const fileName = `${sanitizePdfBaseName(docName)}.pdf`;
 
       await addRecentFile({
         name: fileName,
@@ -407,6 +679,431 @@ export const DocumentScannerTool: React.FC = () => {
     }
   };
 
+  const savedSigs = showSigModal ? getSavedSignatures() : [];
+
+  // --- FULL-SCREEN DARK CAMSCANNER-STYLE ENHANCE EDITOR ---
+  if (stage === 'enhance' && enhancedUrl && !result) {
+    return (
+      <div className="fixed inset-0 z-50 bg-[#050608] text-white flex flex-col">
+        <ProgressOverlay active={progress.active} progress={progress.value} message={progress.message} />
+
+        {/* Top Bar: Back + Editable Document Name */}
+        <header className="pt-safe px-3 h-14 flex items-center gap-3 shrink-0 bg-[#050608] border-b border-white/10">
+          <button
+            type="button"
+            onClick={() => {
+              setMarkupActive(false);
+              setStage('crop');
+            }}
+            aria-label={t.back}
+            className="min-h-[42px] min-w-[42px] rounded-full hover:bg-white/10 flex items-center justify-center shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+
+          <div className="min-w-0 flex-1">
+            {editingTitle ? (
+              <input
+                type="text"
+                autoFocus
+                value={docName}
+                onChange={(e) => setDocName(e.target.value)}
+                onBlur={() => setEditingTitle(false)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') setEditingTitle(false);
+                }}
+                className="w-full bg-transparent border-b border-dashed border-emerald-400 text-[16px] font-semibold text-white outline-none py-0.5"
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditingTitle(true)}
+                className="max-w-full text-left border-b border-dashed border-white/50 pb-0.5 truncate block text-[16px] font-semibold text-white hover:border-emerald-400"
+              >
+                {docName}
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Centered Document Canvas */}
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-3 overflow-hidden relative">
+          {markupActive && (
+            <div className="mb-2 flex items-center gap-2 bg-[#14171D] border border-white/15 rounded-full px-3 py-1.5 z-10">
+              {(['#1D4ED8', '#DC2626', '#0F172A'] as const).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => {
+                    setMarkupHighlight(false);
+                    setMarkupColor(c);
+                  }}
+                  aria-label={c}
+                  className={`w-6 h-6 rounded-full border-2 ${
+                    !markupHighlight && markupColor === c ? 'border-emerald-400 scale-110' : 'border-white/40'
+                  }`}
+                  style={{backgroundColor: c}}
+                />
+              ))}
+              <button
+                type="button"
+                onClick={() => setMarkupHighlight(true)}
+                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                  markupHighlight ? 'bg-yellow-400 text-black' : 'bg-white/10 text-yellow-300'
+                }`}
+              >
+                {language === 'hi' ? 'हाइलाइट' : 'Highlight'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setStrokes((prev) => prev.slice(0, -1))}
+                disabled={strokes.length === 0}
+                aria-label="Undo"
+                className="p-1 text-white/80 disabled:opacity-30"
+              >
+                <Undo2 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setStrokes([])}
+                disabled={strokes.length === 0}
+                aria-label="Clear"
+                className="p-1 text-white/80 disabled:opacity-30"
+              >
+                <Eraser className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMarkupActive(false)}
+                className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-[11px] font-bold"
+              >
+                {language === 'hi' ? 'हो गया' : 'Done'}
+              </button>
+            </div>
+          )}
+
+          <div
+            ref={previewOverlayRef}
+            onPointerDown={onOverlayPointerDown}
+            onPointerMove={onOverlayPointerMove}
+            onPointerUp={onOverlayPointerUp}
+            onPointerCancel={onOverlayPointerUp}
+            className={`relative max-w-full max-h-full flex items-center justify-center bg-white shadow-2xl overflow-hidden ${
+              markupActive ? 'touch-none cursor-crosshair' : ''
+            }`}
+          >
+            <img
+              src={enhancedUrl}
+              alt="Scanned document preview"
+              draggable={false}
+              className="block max-w-full max-h-[58vh] w-auto h-auto object-contain select-none pointer-events-none"
+            />
+
+            {/* Markup SVG Overlay */}
+            <svg
+              className="absolute inset-0 w-full h-full pointer-events-none"
+              viewBox="0 0 1 1"
+              preserveAspectRatio="none"
+            >
+              {[...strokes, ...(activeStroke ? [activeStroke] : [])].map((s, idx) => (
+                <polyline
+                  key={idx}
+                  points={s.points.map((p) => `${p.x},${p.y}`).join(' ')}
+                  fill="none"
+                  stroke={s.color}
+                  strokeWidth={s.width}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeOpacity={s.isHighlight ? 0.36 : 1}
+                />
+              ))}
+            </svg>
+
+            {/* Draggable Placed Signature */}
+            {placedSig && (
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  previewOverlayRef.current?.setPointerCapture(e.pointerId);
+                  setDraggingSig(true);
+                }}
+                style={{
+                  left: `${placedSig.x * 100}%`,
+                  top: `${placedSig.y * 100}%`,
+                  width: `${placedSig.w * 100}%`,
+                  transform: 'translate(-50%, -50%)',
+                }}
+                className="absolute touch-none cursor-move border border-dashed border-emerald-500 rounded p-0.5 bg-white/30"
+              >
+                <img src={placedSig.dataUrl} alt="Signature" draggable={false} className="w-full h-auto pointer-events-none" />
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => setPlacedSig(null)}
+                  aria-label="Remove signature"
+                  className="absolute -top-2.5 -right-2.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
+            {filterBusy && (
+              <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
+                <Loader2 className="w-7 h-7 animate-spin text-emerald-400" />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Filter Thumbnail Strip (CamScanner-style) */}
+        <div className="px-3 pt-2.5 pb-2 bg-[#0B0D11] border-t border-white/10 shrink-0">
+          <div className="flex items-start gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            {SCAN_FILTERS.map((meta) => {
+              const active = filter === meta.id;
+              const thumb = filterThumbs[meta.id];
+              return (
+                <button
+                  key={meta.id}
+                  type="button"
+                  onClick={() => handleSelectFilter(meta.id)}
+                  className="shrink-0 w-[72px] flex flex-col items-center gap-1 focus:outline-none"
+                >
+                  <div
+                    className={`relative w-[68px] h-[68px] rounded-md overflow-hidden border-2 transition bg-white ${
+                      active ? 'border-[#10B981] shadow-[0_0_0_1px_rgba(16,185,129,0.5)]' : 'border-white/15'
+                    }`}
+                  >
+                    {thumb ? (
+                      <img src={thumb} alt={meta.labelEn} className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full bg-slate-800" />
+                    )}
+                    {meta.badge && (
+                      <span className="absolute top-0 right-0 bg-rose-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-bl">
+                        {meta.badge}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold leading-tight truncate max-w-full ${
+                      active ? 'text-[#34D399]' : 'text-white/75'
+                    }`}
+                  >
+                    {language === 'hi' ? meta.labelHi : meta.labelEn}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Bottom Action Toolbar + Big Green Confirm FAB */}
+        <div className="pb-safe px-3 py-2.5 bg-[#050608] border-t border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-3 flex-1 min-w-0 justify-around">
+            <button
+              type="button"
+              onClick={handleRotateLeft}
+              className="flex flex-col items-center gap-1 min-w-[54px] py-1 text-white/85 hover:text-white"
+            >
+              <RotateCcw className="w-5 h-5" />
+              <span className="text-[11px] font-medium">{language === 'hi' ? 'बाएँ' : 'Left'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMarkupActive((v) => !v)}
+              className={`flex flex-col items-center gap-1 min-w-[54px] py-1 ${
+                markupActive ? 'text-[#34D399]' : 'text-white/85 hover:text-white'
+              }`}
+            >
+              <Pencil className="w-5 h-5" />
+              <span className="text-[11px] font-medium">{language === 'hi' ? 'मार्कअप' : 'Markup'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                void handleRunToText();
+              }}
+              className="flex flex-col items-center gap-1 min-w-[54px] py-1 text-white/85 hover:text-white"
+            >
+              <FileText className="w-5 h-5" />
+              <span className="text-[11px] font-medium">{language === 'hi' ? 'टेक्स्ट' : 'To Text'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSigModal(true)}
+              className="flex flex-col items-center gap-1 min-w-[54px] py-1 text-white/85 hover:text-white"
+            >
+              <PenTool className="w-5 h-5" />
+              <span className="text-[11px] font-medium">{language === 'hi' ? 'हस्ताक्षर' : 'Signature'}</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              void handleSavePage();
+            }}
+            aria-label={t.scanner.addCurrentPage}
+            className="w-14 h-14 rounded-full bg-[#10B981] hover:bg-[#059669] text-white flex items-center justify-center shadow-lg shadow-emerald-500/35 shrink-0 active:scale-95 transition"
+          >
+            <Check className="w-7 h-7 stroke-[2.8]" />
+          </button>
+        </div>
+
+        {/* Inline Signature Modal */}
+        {showSigModal && (
+          <div className="fixed inset-0 z-[60] bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-[#14171D] border border-white/15 p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-white">
+                  {language === 'hi' ? 'हस्ताक्षर जोड़ें' : 'Add Signature'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowSigModal(false)}
+                  aria-label={t.close}
+                  className="p-2 rounded-full hover:bg-white/10"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {savedSigs.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs text-white/60">{language === 'hi' ? 'सेव किए हस्ताक्षर:' : 'Saved signatures:'}</p>
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                    {savedSigs.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          setPlacedSig({dataUrl: s.dataUrl, x: 0.72, y: 0.84, w: 0.3});
+                          setShowSigModal(false);
+                        }}
+                        className="shrink-0 bg-white rounded-xl p-2 h-14 border border-white/20"
+                      >
+                        <img src={s.dataUrl} alt={s.name} className="h-full w-auto object-contain" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-2xl bg-white overflow-hidden">
+                <canvas
+                  ref={sigPadRef}
+                  width={420}
+                  height={160}
+                  onPointerDown={(e) => {
+                    const c = sigPadRef.current;
+                    if (!c) return;
+                    const rect = c.getBoundingClientRect();
+                    const ctx = c.getContext('2d');
+                    if (!ctx) return;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    sigDrawingRef.current = true;
+                    sigHasInkRef.current = true;
+                    ctx.strokeStyle = '#0F172A';
+                    ctx.lineWidth = 3.2;
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(((e.clientX - rect.left) / rect.width) * c.width, ((e.clientY - rect.top) / rect.height) * c.height);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!sigDrawingRef.current || !sigPadRef.current) return;
+                    const c = sigPadRef.current;
+                    const rect = c.getBoundingClientRect();
+                    const ctx = c.getContext('2d');
+                    if (!ctx) return;
+                    ctx.lineTo(((e.clientX - rect.left) / rect.width) * c.width, ((e.clientY - rect.top) / rect.height) * c.height);
+                    ctx.stroke();
+                  }}
+                  onPointerUp={() => {
+                    sigDrawingRef.current = false;
+                  }}
+                  className="w-full h-36 touch-none cursor-crosshair block"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={clearSigPad}
+                  className="flex-1 min-h-[44px] rounded-xl bg-white/10 text-white text-sm font-semibold"
+                >
+                  {language === 'hi' ? 'साफ़ करें' : 'Clear'}
+                </button>
+                <button
+                  type="button"
+                  onClick={applyDrawnSignature}
+                  className="flex-1 min-h-[44px] rounded-xl bg-[#10B981] text-white text-sm font-bold"
+                >
+                  {language === 'hi' ? 'पेज पर लगाएँ' : 'Place on Page'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Inline OCR ("To Text") Modal */}
+        {showOcrModal && (
+          <div className="fixed inset-0 z-[60] bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#14171D] border border-white/15 p-5 space-y-4 max-h-[85vh] flex flex-col">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-white">
+                  {language === 'hi' ? 'स्कैन से निकाला गया टेक्स्ट (OCR)' : 'Extracted Text (OCR)'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowOcrModal(false)}
+                  aria-label={t.close}
+                  className="p-2 rounded-full hover:bg-white/10"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {ocrLoading ? (
+                <div className="py-10 flex flex-col items-center gap-3 text-white/80 text-sm">
+                  <Loader2 className="w-7 h-7 animate-spin text-[#10B981]" />
+                  <span>{language === 'hi' ? 'हिंदी + अंग्रेज़ी टेक्स्ट पढ़ा जा रहा है...' : 'Reading Hindi + English text...'}</span>
+                </div>
+              ) : (
+                <>
+                  <textarea
+                    value={ocrText}
+                    onChange={(e) => setOcrText(e.target.value)}
+                    rows={10}
+                    placeholder={language === 'hi' ? 'कोई टेक्स्ट नहीं मिला।' : 'No readable text detected.'}
+                    className="w-full flex-1 rounded-2xl bg-[#0B0D11] border border-white/15 p-3.5 text-sm text-white leading-relaxed outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={!ocrText.trim()}
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(ocrText);
+                      setOcrCopied(true);
+                      window.setTimeout(() => setOcrCopied(false), 1800);
+                    }}
+                    className="w-full min-h-[46px] rounded-xl bg-[#10B981] text-white text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-40"
+                  >
+                    {ocrCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    <span>{ocrCopied ? t.copied : t.copyText}</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <ToolShell toolId="document-scanner" error={error}>
       {result ? (
@@ -417,8 +1114,10 @@ export const DocumentScannerTool: React.FC = () => {
           onReset={() => {
             setResult(null);
             setScannedPages([]);
-            setProcessedPreview(null);
+            setEnhancedUrl(null);
             setSourceUrl(null);
+            setStage('capture');
+            setDocName(formatDefaultScanDocName());
           }}
         />
       ) : (
@@ -446,11 +1145,16 @@ export const DocumentScannerTool: React.FC = () => {
           />
 
           {/* Capture Bar */}
-          {!sourceUrl && !cameraActive && (
+          {stage === 'capture' && !cameraActive && (
             <div className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-6 text-center space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center mx-auto">
                 <Scan className="w-6 h-6" />
               </div>
+              <p className="text-xs text-[#6B638C] dark:text-[#A69DC9] max-w-md mx-auto">
+                {language === 'hi'
+                  ? 'CamScanner जैसा अनुभव: No Shadow, Magic Color, लाइटन, ग्रेस्केल, मार्कअप, OCR टेक्स्ट और हस्ताक्षर — सब मुफ़्त!'
+                  : 'Pro scan studio: No Shadow, Magic Color, Lighten, Grayscale, Markup, OCR To Text & Signature — all free!'}
+              </p>
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
@@ -484,7 +1188,7 @@ export const DocumentScannerTool: React.FC = () => {
                   onClick={() => {
                     void captureFromVideo();
                   }}
-                  className="min-h-[48px] px-6 rounded-xl bg-[#5B3DF5] text-white text-sm font-bold hover:bg-[#4F32E0] inline-flex items-center gap-2"
+                  className="min-h-[48px] px-6 rounded-xl bg-[#10B981] text-white text-sm font-bold hover:bg-[#059669] inline-flex items-center gap-2"
                 >
                   <Camera className="w-4 h-4" />
                   <span>{t.scanner.capturePhoto}</span>
@@ -501,124 +1205,81 @@ export const DocumentScannerTool: React.FC = () => {
             </div>
           )}
 
-          {/* Corner Adjustment & Filter Workspace */}
-          {sourceUrl && (
-            <div className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-4 space-y-4">
-              <p className="text-xs text-slate-600 dark:text-slate-400">{t.scanner.dragCornersHint}</p>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-                {/* Interactive 4-Corner Perspective Quad */}
-                <div
-                  ref={overlayRef}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={() => setDraggingCorner(null)}
-                  onPointerLeave={() => setDraggingCorner(null)}
-                  className="relative select-none touch-none rounded-xl overflow-hidden bg-slate-950 mx-auto max-w-full"
+          {/* Stage 2: Interactive 4-Corner Perspective Crop */}
+          {stage === 'crop' && sourceUrl && (
+            <div className="rounded-2xl border border-[#2C2552] bg-[#0B0D11] text-white p-4 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-white/75">{t.scanner.dragCornersHint}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+                    setSourceUrl(null);
+                    setStage('capture');
+                  }}
+                  className="text-xs font-semibold text-white/60 hover:text-white"
                 >
-                  <img src={sourceUrl} alt="Document source" className="w-full max-h-[420px] object-contain block" />
-                  <svg
-                    className="absolute inset-0 w-full h-full pointer-events-none"
-                    viewBox="0 0 100 100"
-                    preserveAspectRatio="none"
-                  >
-                    <polygon
-                      points={corners.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')}
-                      fill="rgba(91,61,245,0.16)"
-                      stroke="#5B3DF5"
-                      strokeWidth="0.7"
-                    />
-                  </svg>
-                  {corners.map((pt, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      aria-label={`Corner ${idx + 1}`}
-                      onPointerDown={(e) => {
-                        e.currentTarget.setPointerCapture(e.pointerId);
-                        setDraggingCorner(idx);
-                      }}
-                      className="absolute w-8 h-8 -ml-4 -mt-4 rounded-full bg-[#5B3DF5] border-2 border-white shadow-md cursor-grab active:cursor-grabbing"
-                      style={{left: `${pt.x * 100}%`, top: `${pt.y * 100}%`}}
-                    />
-                  ))}
-                </div>
+                  {t.cancel}
+                </button>
+              </div>
 
-                {/* Controls & Warped Preview */}
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                    {(
-                      [
-                        {id: 'original', label: t.scanner.filterOriginal},
-                        {id: 'color', label: t.scanner.filterColor},
-                        {id: 'grayscale', label: t.scanner.filterGrayscale},
-                        {id: 'bw', label: t.scanner.filterBw},
-                      ] as {id: FilterMode; label: string}[]
-                    ).map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setFilter(f.id)}
-                        className={`min-h-[40px] px-2 rounded-xl text-xs font-semibold border transition ${
-                          filter === f.id
-                            ? 'bg-[#5B3DF5] text-white border-[#5B3DF5] shadow-sm shadow-[#5B3DF5]/25'
-                            : 'border-[#EDE8FF] dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
+              <div
+                ref={cropOverlayRef}
+                onPointerMove={handleCropPointerMove}
+                onPointerUp={() => setDraggingCorner(null)}
+                onPointerLeave={() => setDraggingCorner(null)}
+                className="relative select-none touch-none rounded-xl overflow-hidden bg-black mx-auto max-w-full flex justify-center"
+              >
+                <img src={sourceUrl} alt="Document source" className="w-full max-h-[54vh] object-contain block" />
+                <svg
+                  className="absolute inset-0 w-full h-full pointer-events-none"
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                >
+                  <polygon
+                    points={corners.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')}
+                    fill="rgba(16,185,129,0.16)"
+                    stroke="#10B981"
+                    strokeWidth="0.7"
+                  />
+                </svg>
+                {corners.map((pt, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    aria-label={`Corner ${idx + 1}`}
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setDraggingCorner(idx);
+                    }}
+                    className="absolute w-9 h-9 -ml-4.5 -mt-4.5 rounded-full bg-[#10B981] border-2 border-white shadow-lg cursor-grab active:cursor-grabbing"
+                    style={{left: `${pt.x * 100}%`, top: `${pt.y * 100}%`}}
+                  />
+                ))}
+              </div>
 
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setRotation((r) => (r + 90) % 360)}
-                      className="min-h-[42px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
-                    >
-                      <RotateCw className="w-4 h-4" />
-                      <span>{t.rotateRight} ({rotation}°)</span>
-                    </button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const img = await loadImageElement(sourceUrl);
+                    setCorners(detectDocumentCorners(img));
+                  }}
+                  className="min-h-[44px] px-4 rounded-xl border border-white/20 text-xs font-semibold text-white hover:bg-white/10"
+                >
+                  {t.scanner.autoDetect}
+                </button>
 
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const img = await loadImageElement(sourceUrl);
-                        setCorners(detectDocumentCorners(img));
-                      }}
-                      className="min-h-[42px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                    >
-                      {t.scanner.autoDetect}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void runWarpAndFilter();
-                      }}
-                      className="min-h-[42px] px-4 rounded-xl bg-[#5B3DF5] text-white text-xs font-bold hover:bg-[#4F32E0]"
-                    >
-                      {t.scanner.applyPerspective}
-                    </button>
-                  </div>
-
-                  {processedPreview && (
-                    <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 p-3 space-y-3 bg-slate-50 dark:bg-slate-950">
-                      <img
-                        src={processedPreview.dataUrl}
-                        alt="Enhanced scan"
-                        className="max-h-[260px] mx-auto rounded-lg object-contain"
-                      />
-                      <button
-                        type="button"
-                        onClick={addProcessedToPages}
-                        className="w-full min-h-[44px] rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 inline-flex items-center justify-center gap-2"
-                      >
-                        <Check className="w-4 h-4" />
-                        <span>{t.scanner.addCurrentPage}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleConfirmCrop();
+                  }}
+                  className="min-h-[46px] px-6 rounded-full bg-[#10B981] hover:bg-[#059669] text-white text-sm font-bold inline-flex items-center gap-2 shadow-lg shadow-emerald-500/25"
+                >
+                  <span>{language === 'hi' ? 'आगे: फ़िल्टर और एडिट' : 'Next: Enhance & Filter'}</span>
+                  <Check className="w-4 h-4" />
+                </button>
               </div>
             </div>
           )}
@@ -626,12 +1287,21 @@ export const DocumentScannerTool: React.FC = () => {
           <ProgressOverlay active={progress.active} progress={progress.value} message={progress.message} />
 
           {/* Multi-page Scan Queue */}
-          {scannedPages.length > 0 && (
+          {scannedPages.length > 0 && stage === 'capture' && (
             <div className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {t.scanner.scannedPages} ({scannedPages.length})
-                </h2>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {t.scanner.scannedPages} ({scannedPages.length})
+                  </h2>
+                  <input
+                    type="text"
+                    value={docName}
+                    onChange={(e) => setDocName(e.target.value)}
+                    aria-label={language === 'hi' ? 'PDF फ़ाइल का नाम' : 'PDF file name'}
+                    className="mt-1 w-full max-w-xs text-xs font-semibold text-[#5B3DF5] dark:text-[#C4B5FD] bg-transparent border-b border-dashed border-[#C4B5FD] outline-none py-0.5"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -645,7 +1315,7 @@ export const DocumentScannerTool: React.FC = () => {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {scannedPages.map((p, idx) => (
                   <div key={p.id} className="relative rounded-xl border border-[#EDE8FF] dark:border-[#2C2552] p-2">
-                    <img src={p.dataUrl} alt={`Scan ${idx + 1}`} className="w-full h-36 object-contain rounded" />
+                    <img src={p.dataUrl} alt={`Scan ${idx + 1}`} className="w-full h-36 object-contain rounded bg-white" />
                     <div className="mt-1.5 flex items-center justify-between">
                       <span className="text-xs font-bold text-slate-700 dark:text-slate-300 tabular-nums">
                         {t.page} {idx + 1}
