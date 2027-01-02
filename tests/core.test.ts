@@ -4,6 +4,7 @@ import {formatBytes, parsePageRangeGroups, stripExtension, validateImageFile} fr
 import {sanitizeFileName} from '../src/lib/storage.ts';
 import {getVisualPageSize, visualRectToPdfDraw} from '../src/lib/pdfGeometry.ts';
 import {TRANSLATIONS} from '../src/i18n/translations.ts';
+import {COMPRESSION_RUNGS, parseTargetKb, selectStartRungIndex} from '../src/lib/compression.ts';
 
 test('formatBytes formats zero, KB, MB cleanly', () => {
   assert.equal(formatBytes(0), '0 B');
@@ -91,4 +92,28 @@ test('English and Hindi translation dictionaries share matching top-level keys',
   const enKeys = Object.keys(TRANSLATIONS.en).sort();
   const hiKeys = Object.keys(TRANSLATIONS.hi).sort();
   assert.deepEqual(enKeys, hiKeys);
+});
+
+test('parseTargetKb validates and rounds KB targets within bounds', () => {
+  assert.equal(parseTargetKb('50'), 50);
+  assert.equal(parseTargetKb(' 199.6 '), 200);
+  assert.equal(parseTargetKb('15'), 15);
+  assert.equal(parseTargetKb('20000'), 20000);
+  assert.equal(parseTargetKb(''), null);
+  assert.equal(parseTargetKb('abc'), null);
+  assert.equal(parseTargetKb('10'), null);
+  assert.equal(parseTargetKb('25000'), null);
+});
+
+test('COMPRESSION_RUNGS shrink monotonically and selectStartRungIndex scales with page budget', () => {
+  for (let i = 1; i < COMPRESSION_RUNGS.length; i++) {
+    assert.ok(COMPRESSION_RUNGS[i].scale < COMPRESSION_RUNGS[i - 1].scale);
+    assert.ok(COMPRESSION_RUNGS[i].initialQuality < COMPRESSION_RUNGS[i - 1].initialQuality);
+  }
+  assert.equal(selectStartRungIndex(500 * 1024, 1), 0);
+  assert.equal(selectStartRungIndex(200 * 1024, 2), 1);
+  assert.equal(selectStartRungIndex(100 * 1024, 2), 2);
+  assert.equal(selectStartRungIndex(100 * 1024, 4), 3);
+  assert.equal(selectStartRungIndex(50 * 1024, 4), 4);
+  assert.equal(selectStartRungIndex(50 * 1024, 10), 5);
 });
