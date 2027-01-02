@@ -2,6 +2,7 @@ import React, {createContext, useCallback, useContext, useEffect, useState} from
 import {TRANSLATIONS, TranslationDictionary} from '../i18n/translations';
 import {
   addSavedFolder,
+  clearAllAiSummaryHistory,
   clearAllRecentFiles,
   deleteRecentFile,
   getSavedFolders,
@@ -375,8 +376,11 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
   }, []);
 
   const clearRecentFiles = useCallback(async () => {
-    await clearAllRecentFiles();
+    await Promise.all([clearAllRecentFiles(), clearAllAiSummaryHistory()]);
     setRecentFiles([]);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('pdfsmart:ai-history-cleared'));
+    }
   }, []);
 
   return (

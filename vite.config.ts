@@ -32,7 +32,7 @@ export default defineConfig(() => {
           name: 'PDFSmart India',
           short_name: 'PDFSmart',
           description:
-            'Every PDF Solution in One Place. Privacy-first Android PDF toolkit with 14 local PDF tools and AI document assistance.',
+            'Every PDF Solution in One Place. Privacy-first Android PDF toolkit with 16 local PDF tools and AI document assistance.',
           lang: 'en-IN',
           dir: 'ltr',
           theme_color: '#5B3DF5',
@@ -78,6 +78,13 @@ export default defineConfig(() => {
               icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
             },
             {
+              name: 'ID Card (A4)',
+              short_name: 'ID Card',
+              description: 'Combine Front & Back ID card on 1 A4 page',
+              url: '/?shortcut=id-card#tool/id-card',
+              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+            },
+            {
               name: 'Merge PDF',
               short_name: 'Merge',
               description: 'Combine multiple PDF files locally',
@@ -87,7 +94,7 @@ export default defineConfig(() => {
             {
               name: 'Compress PDF',
               short_name: 'Compress',
-              description: 'Reduce PDF file size locally',
+              description: 'Reduce PDF file size or fit exact KB limit',
               url: '/?shortcut=compress-pdf#tool/compress-pdf',
               icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
             },
@@ -113,7 +120,7 @@ export default defineConfig(() => {
               sizes: '720x1280',
               type: 'image/png',
               form_factor: 'narrow',
-              label: 'PDFSmart India Android Home Screen — 14 local PDF tools & AI Assistant',
+              label: 'PDFSmart India Android Home Screen — 16 local PDF tools & AI Assistant',
             },
             {
               src: '/screenshot-desktop.png',

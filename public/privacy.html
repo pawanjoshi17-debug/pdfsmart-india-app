@@ -3,11 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#5B3DF5" />
+    <meta name="theme-color" content="#5B3DF5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0E0B1A" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <title>Privacy Policy — PDFSmart India</title>
     <meta
       name="description"
-      content="Privacy Policy for PDFSmart India. Learn how local PDF processing, optional AI features, and browser storage protect your documents."
+      content="Privacy Policy for PDFSmart India. Learn how 16 local PDF tools, optional AI features, voice controls, and browser storage protect your documents."
     />
     <style>
       :root {
@@ -173,19 +175,20 @@
       <main class="card">
         <span class="badge">Privacy-First Policy</span>
         <h1>Privacy Policy</h1>
-        <p class="updated">Last updated: December 29, 2026 &nbsp;·&nbsp; App: PDFSmart India</p>
+        <p class="updated">Last updated: January 2, 2027 &nbsp;·&nbsp; App: PDFSmart India</p>
 
         <p>
           <strong>PDFSmart India</strong> is designed around local-first document processing. We believe your personal,
           legal, educational, and financial PDFs should stay on your device whenever possible.
         </p>
 
-        <h2>1. Local-First PDF Processing</h2>
+        <h2>1. Local-First PDF Processing (16 Core Tools)</h2>
         <p>
-          All 14 core PDF tools — Image to PDF, PDF to Images, Merge PDF, Split PDF, Compress PDF, Document Scanner,
-          OCR Text Extract, Organize Pages, Text &amp; Annotate, Add Watermark, Sign PDF, Protect PDF, Unlock PDF, and
-          Passport Photo — run directly inside your browser on your device. Your original files are <strong>not</strong>
-          uploaded to our servers for these tools.
+          All 16 core PDF tools — Image to PDF, PDF to Images, Merge PDF, Split PDF, Compress PDF (including Exact KB
+          limits), Document Scanner, OCR Text Extract, Organize Pages, Text &amp; Annotate, Add Watermark, Sign PDF,
+          Protect PDF, Unlock PDF, Passport Photo, ID Card (A4 Front &amp; Back), and Redact / Mask PDF — run directly
+          inside your browser on your device. Your original files are <strong>not</strong> uploaded to our servers for
+          these tools.
         </p>
 
         <h2>2. Optional AI Document Features</h2>
@@ -202,20 +205,36 @@
           </li>
           <li>
             <strong>Third-Party AI Processing:</strong> Extracted text submitted to AI features is processed via the
-            server-side Gemini API strictly to generate your requested summary or answer.
+            server-side Google Gemini API strictly to generate your requested summary or answer.
+          </li>
+          <li>
+            <strong>Offline AI Summary History:</strong> Generated AI summaries are saved only inside your
+            browser&apos;s local <code>IndexedDB</code> (maximum 25 items) so you can re-read them offline without
+            resending text. You can delete individual items or clear all history anytime.
           </li>
         </ul>
 
-        <h2>3. Local Storage, Camera &amp; Shared Files</h2>
+        <h2>3. Local Storage, Permissions &amp; Sharing</h2>
         <ul>
           <li>
-            <strong>Recent Files &amp; Preferences:</strong> Saved outputs, folders, signatures, theme, and language
-            preferences are stored only in your browser&apos;s local <code>IndexedDB</code> and
-            <code>localStorage</code>. You can delete individual files or clear all history anytime from Settings.
+            <strong>Recent Files &amp; Preferences:</strong> Saved outputs, folders, saved AI summaries, signatures,
+            theme, and language preferences are stored only in your browser&apos;s local <code>IndexedDB</code> and
+            <code>localStorage</code>.
           </li>
           <li>
-            <strong>Camera Access:</strong> Camera permission is requested only when you open the Document Scanner to
-            capture document photos. Images remain locally on your device.
+            <strong>Camera Access:</strong> Camera permission is requested only when you open the Document Scanner or
+            ID Card camera capture. Photos remain locally on your device.
+          </li>
+          <li>
+            <strong>Microphone &amp; Voice (Optional):</strong> Microphone permission is requested only if you tap the
+            Voice Input button in AI Chat (using your browser&apos;s built-in <code>SpeechRecognition</code> API).
+            Voice read-aloud uses your device&apos;s built-in <code>SpeechSynthesis</code> API. PDFSmart India never
+            records or stores audio on any server.
+          </li>
+          <li>
+            <strong>Calendar (.ics) &amp; WhatsApp Share:</strong> Calendar reminder files (<code>.ics</code>) are
+            created locally on your device. WhatsApp share opens only when you tap the WhatsApp button, passing the
+            formatted summary text directly to WhatsApp.
           </li>
           <li>
             <strong>Android Share Sheet (Web Share Target):</strong> When you share a PDF or image from another app to
@@ -231,8 +250,8 @@
         <h2>4. Data Sharing &amp; Deletion</h2>
         <p>
           We do not sell personal data, do not display third-party ads in this build, and do not maintain user accounts
-          or cloud document databases. To delete all app data, use <strong>Settings → Clear History</strong> or clear
-          site storage in your browser/Android app settings.
+          or cloud document databases. To delete all saved recent files and AI summaries, use
+          <strong>Settings → Clear History</strong>, or clear site/app storage in your browser or Android settings.
         </p>
 
         <h2>5. Children&apos;s Privacy</h2>
@@ -247,10 +266,12 @@
         </p>
 
         <div class="hi">
-          <strong>हिंदी सारांश:</strong> PDFSmart India के सभी 14 मुख्य PDF टूल आपके डिवाइस पर ही लोकली काम करते हैं।
-          आपकी मूल PDF फ़ाइलें हमारे सर्वर पर सेव नहीं होती हैं। केवल जब आप सहमति देकर <em>AI सारांश</em> या
-          <em>AI चैट</em> का उपयोग करते हैं, तभी निकाला गया टेक्स्ट HTTPS के ज़रिए सुरक्षित रूप से भेजा जाता है। आप
-          Settings से कभी भी अपना पूरा लोकल डेटा हटा सकते हैं।
+          <strong>हिंदी सारांश:</strong> PDFSmart India के सभी 16 मुख्य PDF टूल (ID कार्ड A4, मास्क/रेडैक्ट PDF और
+          निश्चित KB कम्प्रेसर सहित) आपके डिवाइस पर ही लोकली काम करते हैं। आपकी मूल PDF फ़ाइलें हमारे सर्वर पर सेव नहीं
+          होती हैं। केवल जब आप सहमति देकर <em>AI सारांश</em> या <em>AI चैट</em> का उपयोग करते हैं, तभी निकाला गया टेक्स्ट
+          HTTPS के ज़रिए Gemini API को भेजा जाता है। कैमरा और माइक अनुमति सिर्फ़ आपके टैप करने पर माँगी जाती है। सेव किए
+          गए AI सारांश केवल आपके फ़ोन के <code>IndexedDB</code> में रहते हैं — आप <strong>Settings → Clear History</strong>
+          से कभी भी पूरा लोकल डेटा हटा सकते हैं।
         </div>
       </main>
 

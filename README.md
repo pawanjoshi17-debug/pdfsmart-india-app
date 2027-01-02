@@ -2,20 +2,21 @@
 
 **Every PDF Solution in One Place.**
 
-PDFSmart India is an Android-first, privacy-focused Progressive Web App (PWA) providing 14 fully functional PDF and document tools in both **English** and **Hindi (हिन्दी)**. All document processing runs locally inside the user's browser—private documents are never uploaded to external servers.
+PDFSmart India is an Android-first, privacy-focused Progressive Web App (PWA) providing 16 fully functional PDF and document tools in both **English** and **Hindi (हिन्दी)**. All document processing runs locally inside the user's browser—private documents are never uploaded to external servers.
 
 ---
 
-## Included Functional Tools (14)
+## Included Functional Tools (16)
 
 | Category | Tool | Engine & Capabilities |
 | :--- | :--- | :--- |
 | **Convert** | Image to PDF | `pdf-lib` + Canvas — multi-image select/camera, reorder, rotate, crop margins, A4/Letter/Fit |
 | **Convert** | PDF to Images | `pdfjs-dist` + `jszip` — render pages to JPG/PNG at 1x/2x/3x, page range filter, single or ZIP export |
 | **Convert** | Passport Photo | Canvas + `pdf-lib` — India Passport (35×45 mm), PAN (25×35 mm), Stamp (20×25 mm), US (51×51 mm), backdrop replacement, 300 DPI 4×6"/A4 sheets |
+| **Convert** | ID Card (A4) | Canvas + `pdf-lib` — Aadhaar, PAN, Voter ID, Driving Licence front + back on 1 printable A4 page (actual CR80 size or large), rotate, swap, grayscale/B&W photocopy filter |
 | **Organize** | Merge PDF | `pdf-lib` — multi-PDF validation, page counts, reorder, local combine |
 | **Organize** | Split PDF | `pdf-lib` + `pdfjs-dist` + `jszip` — visual thumbnails, custom ranges (`1-3, 5`), every N pages, or all individual pages |
-| **Organize** | Compress PDF | `pdf-lib` + `pdfjs-dist` — Lossless, Balanced (120 DPI), Maximum (96 DPI) presets with honest before/after byte reporting (never fakes reduction) |
+| **Organize** | Compress PDF | `pdf-lib` + `pdfjs-dist` — Exact KB limit (`50/100/200/500 KB` + custom), Lossless, Balanced, Maximum presets with honest before/after byte reporting |
 | **Organize** | Organize Pages | `pdf-lib` + `pdfjs-dist` — visual grid to reorder, rotate, duplicate, and delete pages |
 | **Scan** | Document Scanner | `getUserMedia` + Canvas homography — live rear camera or gallery, automatic edge detection, draggable 4-corner perspective warp, Color/Grayscale/B&W filters, multi-page PDF export |
 | **Scan** | OCR Text Extract | `tesseract.js` + `pdfjs-dist` — local English (`eng`), Hindi (`hin`), and bilingual (`eng+hin`) OCR on images and PDF pages |
@@ -24,6 +25,7 @@ PDFSmart India is an Android-first, privacy-focused Progressive Web App (PWA) pr
 | **Edit** | Sign PDF | `pdf-lib` + localStorage — draw, type, or upload signatures, save locally for reuse, drag to place & resize on any page |
 | **Security** | Protect PDF | `jspdf` + `pdfjs-dist` — real local PDF password encryption with print/copy permission flags |
 | **Security** | Unlock PDF | `pdfjs-dist` + `pdf-lib` — authorization confirmation checkbox, validates current password, exports unlocked local copy |
+| **Security** | Redact / Mask PDF | `pdfjs-dist` + `pdf-lib` — drag permanent black/white masks over sensitive numbers (Aadhaar, phone, bank) burned into flattened page images |
 
 ---
 

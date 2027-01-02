@@ -301,7 +301,14 @@ export const AiSummaryScreen: React.FC = () => {
 
   useEffect(() => {
     void listAiSummaryHistory().then((items) => setHistoryItems(items));
+    const onCleared = () => {
+      setHistoryItems([]);
+      activeHistoryIdRef.current = null;
+      setShowHistory(false);
+    };
+    window.addEventListener('pdfsmart:ai-history-cleared', onCleared);
     return () => {
+      window.removeEventListener('pdfsmart:ai-history-cleared', onCleared);
       ocrCancelledRef.current = true;
       pdfBytesRef.current = null;
       pdfPasswordRef.current = undefined;
