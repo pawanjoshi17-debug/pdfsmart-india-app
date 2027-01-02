@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {ArrowDown, ArrowUp, Crop, Plus, RotateCcw, RotateCw, Trash2} from 'lucide-react';
+import {ArrowDown, ArrowLeft, ArrowUp, Check, Crop, Plus, RotateCcw, RotateCw, Trash2} from 'lucide-react';
 import {PDFDocument} from 'pdf-lib';
 import {useApp} from '../../context/AppContext';
 import {canvasToBlob, formatBytes, loadImageElement, validateImageFile} from '../../lib/fileUtils';
@@ -20,7 +20,7 @@ type PageSizeOption = 'a4' | 'letter' | 'fit';
 type MarginOption = 0 | 24 | 48;
 
 export const ImageToPdfTool: React.FC = () => {
-  const {t, addRecentFile} = useApp();
+  const {t, language, addRecentFile} = useApp();
   const [items, setItems] = useState<ImageItem[]>([]);
   const [editingCropId, setEditingCropId] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState<PageSizeOption>('a4');
@@ -232,6 +232,104 @@ export const ImageToPdfTool: React.FC = () => {
 
   const editingItem = items.find((i) => i.id === editingCropId) || null;
 
+  if (editingItem && !result) {
+    return (
+      <div className="fixed inset-0 z-50 h-dvh bg-[#050608] text-white flex flex-col overflow-hidden">
+        <header className="pt-safe px-3 h-14 flex items-center justify-between gap-2 shrink-0 bg-[#050608] border-b border-white/10">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setEditingCropId(null)}
+              aria-label={t.back}
+              className="min-h-[40px] min-w-[40px] rounded-full hover:bg-white/10 flex items-center justify-center shrink-0"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <h2 className="text-sm font-bold truncate">
+              {t.img2pdf.crop}: {editingItem.file.name}
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                setItems((prev) =>
+                  prev.map((i) =>
+                    i.id === editingItem.id ? {...i, crop: {top: 0, bottom: 0, left: 0, right: 0}} : i,
+                  ),
+                )
+              }
+              className="min-h-[36px] px-3 rounded-full border border-white/20 text-xs font-semibold text-white/90 hover:bg-white/10 whitespace-nowrap"
+            >
+              {language === 'hi' ? 'रीसेट' : 'Reset'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingCropId(null)}
+              className="min-h-[36px] px-4 rounded-full bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>{t.apply}</span>
+            </button>
+          </div>
+        </header>
+
+        <div className="flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden">
+          <div
+            className="relative inline-block overflow-hidden rounded-lg bg-black"
+            style={{transform: `rotate(${editingItem.rotation}deg)`}}
+          >
+            <img
+              src={editingItem.previewUrl}
+              alt={editingItem.file.name}
+              draggable={false}
+              className="block max-w-[90vw] max-h-[calc(100dvh-230px)] w-auto h-auto object-contain select-none pointer-events-none"
+            />
+            <div
+              className="absolute border-2 border-[#10B981] pointer-events-none"
+              style={{
+                top: `${editingItem.crop.top}%`,
+                bottom: `${editingItem.crop.bottom}%`,
+                left: `${editingItem.crop.left}%`,
+                right: `${editingItem.crop.right}%`,
+                boxShadow: '0 0 0 9999px rgba(0,0,0,0.6)',
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="pb-safe px-4 py-3 bg-[#0B0D11] border-t border-white/10 shrink-0">
+          <div className="max-w-lg mx-auto grid grid-cols-2 gap-x-4 gap-y-2.5">
+            {(
+              [
+                {key: 'top', label: t.img2pdf.cropTop},
+                {key: 'bottom', label: t.img2pdf.cropBottom},
+                {key: 'left', label: t.img2pdf.cropLeft},
+                {key: 'right', label: t.img2pdf.cropRight},
+              ] as const
+            ).map((slider) => (
+              <div key={slider.key} className="space-y-1">
+                <div className="flex justify-between text-[11px] font-semibold text-white/80 tabular-nums">
+                  <span>{slider.label}</span>
+                  <span className="text-[#34D399]">{editingItem.crop[slider.key]}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={40}
+                  value={editingItem.crop[slider.key]}
+                  onChange={(e) => updateCrop(editingItem.id, slider.key, Number(e.target.value))}
+                  className="w-full accent-[#10B981]"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <ToolShell toolId="image-to-pdf" error={error} warning={warning}>
       {result ? (
@@ -312,90 +410,12 @@ export const ImageToPdfTool: React.FC = () => {
                 </div>
               </div>
 
-              {/* Crop Editor Panel if active */}
-              {editingItem && (
-                <div className="rounded-2xl border border-[#DDD3FF] dark:border-[#3E3373] bg-white dark:bg-[#1B1636] p-4 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      {t.img2pdf.crop}: {editingItem.file.name}
-                    </h3>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setItems((prev) =>
-                            prev.map((i) =>
-                              i.id === editingItem.id ? {...i, crop: {top: 0, bottom: 0, left: 0, right: 0}} : i,
-                            ),
-                          )
-                        }
-                        className="min-h-[38px] px-3 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                      >
-                        {t.img2pdf.resetCrop}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingCropId(null)}
-                        className="min-h-[38px] px-3 rounded-lg bg-[#5B3DF5] text-white shadow-sm shadow-[#5B3DF5]/25 text-xs font-semibold"
-                      >
-                        {t.apply}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-                    <div className="relative bg-slate-100 dark:bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center p-3 min-h-[220px]">
-                      <div className="relative inline-block max-h-[260px]">
-                        <img
-                          src={editingItem.previewUrl}
-                          alt={editingItem.file.name}
-                          className="max-h-[240px] w-auto object-contain block"
-                          style={{transform: `rotate(${editingItem.rotation}deg)`}}
-                        />
-                        <div
-                          className="absolute border-2 border-[#5B3DF5] bg-[#5B3DF5]/10 pointer-events-none"
-                          style={{
-                            top: `${editingItem.crop.top}%`,
-                            bottom: `${editingItem.crop.bottom}%`,
-                            left: `${editingItem.crop.left}%`,
-                            right: `${editingItem.crop.right}%`,
-                          }}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-3">
-                      {(
-                        [
-                          {key: 'top', label: t.img2pdf.cropTop},
-                          {key: 'bottom', label: t.img2pdf.cropBottom},
-                          {key: 'left', label: t.img2pdf.cropLeft},
-                          {key: 'right', label: t.img2pdf.cropRight},
-                        ] as const
-                      ).map((slider) => (
-                        <div key={slider.key} className="space-y-1">
-                          <div className="flex justify-between text-xs text-slate-600 dark:text-slate-400 tabular-nums">
-                            <span>{slider.label}</span>
-                            <span>{editingItem.crop[slider.key]}%</span>
-                          </div>
-                          <input
-                            type="range"
-                            min={0}
-                            max={40}
-                            value={editingItem.crop[slider.key]}
-                            onChange={(e) => updateCrop(editingItem.id, slider.key, Number(e.target.value))}
-                            className="w-full accent-[#5B3DF5]"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {/* Image List */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {items.map((item, idx) => (
+                {items.map((item, idx) => {
+                  const hasCrop =
+                    item.crop.top > 0 || item.crop.bottom > 0 || item.crop.left > 0 || item.crop.right > 0;
+                  return (
                   <div
                     key={item.id}
                     className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-white dark:bg-[#1B1636] p-3 flex flex-col gap-3"
@@ -405,11 +425,21 @@ export const ImageToPdfTool: React.FC = () => {
                         src={item.previewUrl}
                         alt={item.file.name}
                         className="max-w-full max-h-full object-contain transition-transform"
-                        style={{transform: `rotate(${item.rotation}deg)`}}
+                        style={{
+                          transform: `rotate(${item.rotation}deg)`,
+                          clipPath: hasCrop
+                            ? `inset(${item.crop.top}% ${item.crop.right}% ${item.crop.bottom}% ${item.crop.left}%)`
+                            : undefined,
+                        }}
                       />
                       <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-900/80 text-white text-xs font-bold tabular-nums">
                         {idx + 1}
                       </span>
+                      {hasCrop && (
+                        <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-[#10B981] text-white text-[10px] font-bold">
+                          {language === 'hi' ? 'क्रॉप' : 'Cropped'}
+                        </span>
+                      )}
                     </div>
 
                     <div className="min-w-0">
@@ -479,7 +509,8 @@ export const ImageToPdfTool: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               <ProgressOverlay
