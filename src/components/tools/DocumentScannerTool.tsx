@@ -321,6 +321,7 @@ export const DocumentScannerTool: React.FC = () => {
       setError(t[check.errorKey as keyof typeof t] as string);
       return;
     }
+    stopCamera();
     await loadSourceBlob(file);
   };
 
@@ -681,10 +682,201 @@ export const DocumentScannerTool: React.FC = () => {
 
   const savedSigs = showSigModal ? getSavedSignatures() : [];
 
+  const hiddenFileInputs = (
+    <>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => {
+          void handleImportFile(e.target.files);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+      <input
+        ref={cameraFallbackRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={(e) => {
+          void handleImportFile(e.target.files);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+    </>
+  );
+
+  // --- FULL-SCREEN LIVE CAMERA VIEWFINDER (fits 100% on one screen) ---
+  if (cameraActive && !result) {
+    return (
+      <div className="fixed inset-0 z-50 h-dvh bg-[#050608] text-white flex flex-col overflow-hidden">
+        {hiddenFileInputs}
+        <header className="pt-safe px-3 h-14 flex items-center justify-between gap-2 shrink-0 bg-[#050608]/95 border-b border-white/10">
+          <button
+            type="button"
+            onClick={stopCamera}
+            aria-label={t.back}
+            className="min-h-[42px] min-w-[42px] rounded-full hover:bg-white/10 flex items-center justify-center shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <span className="text-sm font-bold truncate">
+            {language === 'hi' ? 'दस्तावेज़ स्कैन करें' : 'Scan Document'}
+          </span>
+          {scannedPages.length > 0 ? (
+            <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold tabular-nums shrink-0 whitespace-nowrap">
+              {scannedPages.length} {t.pages}
+            </span>
+          ) : (
+            <span className="w-[42px] shrink-0" />
+          )}
+        </header>
+
+        <div className="flex-1 min-h-0 relative bg-black overflow-hidden">
+          <video ref={videoRef} playsInline muted className="w-full h-full object-cover block" />
+          {/* Subtle alignment frame guide */}
+          <div className="pointer-events-none absolute inset-6 border border-dashed border-white/35 rounded-xl" />
+        </div>
+
+        <div className="pb-safe px-6 py-4 bg-[#050608] border-t border-white/10 flex items-center justify-between gap-4 shrink-0">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="flex flex-col items-center gap-1 min-w-[60px] py-1 text-white/85 hover:text-white shrink-0"
+          >
+            <Upload className="w-5 h-5" />
+            <span className="text-[11px] font-medium whitespace-nowrap">
+              {language === 'hi' ? 'गैलरी' : 'Gallery'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              void captureFromVideo();
+            }}
+            aria-label={t.scanner.capturePhoto}
+            className="w-[70px] h-[70px] rounded-full border-[4px] border-white p-1 flex items-center justify-center active:scale-95 transition shrink-0"
+          >
+            <span className="w-full h-full rounded-full bg-[#10B981] hover:bg-[#059669] flex items-center justify-center">
+              <Camera className="w-6 h-6 text-white" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={stopCamera}
+            className="flex flex-col items-center gap-1 min-w-[60px] py-1 text-white/85 hover:text-white shrink-0"
+          >
+            <VideoOff className="w-5 h-5" />
+            <span className="text-[11px] font-medium whitespace-nowrap">
+              {language === 'hi' ? 'बंद करें' : 'Close'}
+            </span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // --- FULL-SCREEN 4-CORNER PERSPECTIVE CROP (fits 100% on one screen) ---
+  if (stage === 'crop' && sourceUrl && !result) {
+    return (
+      <div className="fixed inset-0 z-50 h-dvh bg-[#050608] text-white flex flex-col overflow-hidden">
+        <ProgressOverlay active={progress.active} progress={progress.value} message={progress.message} />
+
+        <header className="pt-safe px-3 h-14 flex items-center justify-between gap-2 shrink-0 bg-[#050608] border-b border-white/10">
+          <button
+            type="button"
+            onClick={() => {
+              if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+              setSourceUrl(null);
+              setStage('capture');
+            }}
+            aria-label={t.back}
+            className="min-h-[42px] min-w-[42px] rounded-full hover:bg-white/10 flex items-center justify-center shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <span className="text-sm font-bold truncate">
+            {language === 'hi' ? 'कोने सेट करें' : 'Adjust Corners'}
+          </span>
+          <button
+            type="button"
+            onClick={async () => {
+              const img = await loadImageElement(sourceUrl);
+              setCorners(detectDocumentCorners(img));
+            }}
+            className="min-h-[36px] px-3 rounded-full border border-white/25 text-xs font-semibold text-white hover:bg-white/10 whitespace-nowrap shrink-0"
+          >
+            {language === 'hi' ? 'ऑटो' : 'Auto'}
+          </button>
+        </header>
+
+        <div className="flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden">
+          <div
+            ref={cropOverlayRef}
+            onPointerMove={handleCropPointerMove}
+            onPointerUp={() => setDraggingCorner(null)}
+            onPointerLeave={() => setDraggingCorner(null)}
+            className="relative select-none touch-none max-w-full max-h-full inline-flex items-center justify-center bg-black"
+          >
+            <img
+              src={sourceUrl}
+              alt="Document source"
+              draggable={false}
+              className="block max-w-full max-h-[calc(100dvh-160px)] w-auto h-auto object-contain pointer-events-none"
+            />
+            <svg
+              className="absolute inset-0 w-full h-full pointer-events-none"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+            >
+              <polygon
+                points={corners.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')}
+                fill="rgba(16,185,129,0.16)"
+                stroke="#10B981"
+                strokeWidth="0.7"
+              />
+            </svg>
+            {corners.map((pt, idx) => (
+              <button
+                key={idx}
+                type="button"
+                aria-label={`Corner ${idx + 1}`}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setDraggingCorner(idx);
+                }}
+                className="absolute w-9 h-9 -ml-4.5 -mt-4.5 rounded-full bg-[#10B981] border-2 border-white shadow-lg cursor-grab active:cursor-grabbing"
+                style={{left: `${pt.x * 100}%`, top: `${pt.y * 100}%`}}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="pb-safe px-4 py-3 bg-[#050608] border-t border-white/10 flex items-center justify-between gap-3 shrink-0">
+          <p className="text-xs text-white/70 truncate">{t.scanner.dragCornersHint}</p>
+          <button
+            type="button"
+            onClick={() => {
+              void handleConfirmCrop();
+            }}
+            className="min-h-[46px] px-5 rounded-full bg-[#10B981] hover:bg-[#059669] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-lg shadow-emerald-500/25"
+          >
+            <span>{language === 'hi' ? 'आगे' : 'Next'}</span>
+            <Check className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // --- FULL-SCREEN DARK CAMSCANNER-STYLE ENHANCE EDITOR ---
   if (stage === 'enhance' && enhancedUrl && !result) {
     return (
-      <div className="fixed inset-0 z-50 bg-[#050608] text-white flex flex-col">
+      <div className="fixed inset-0 z-50 h-dvh bg-[#050608] text-white flex flex-col overflow-hidden">
         <ProgressOverlay active={progress.active} progress={progress.value} message={progress.message} />
 
         {/* Top Bar: Back + Editable Document Name */}
@@ -796,7 +988,7 @@ export const DocumentScannerTool: React.FC = () => {
               src={enhancedUrl}
               alt="Scanned document preview"
               draggable={false}
-              className="block max-w-full max-h-[58vh] w-auto h-auto object-contain select-none pointer-events-none"
+              className="block max-w-full max-h-[calc(100dvh-290px)] w-auto h-auto object-contain select-none pointer-events-none"
             />
 
             {/* Markup SVG Overlay */}
@@ -1122,27 +1314,7 @@ export const DocumentScannerTool: React.FC = () => {
         />
       ) : (
         <>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={(e) => {
-              void handleImportFile(e.target.files);
-              e.target.value = '';
-            }}
-            className="hidden"
-          />
-          <input
-            ref={cameraFallbackRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={(e) => {
-              void handleImportFile(e.target.files);
-              e.target.value = '';
-            }}
-            className="hidden"
-          />
+          {hiddenFileInputs}
 
           {/* Capture Bar */}
           {stage === 'capture' && !cameraActive && (
@@ -1173,112 +1345,6 @@ export const DocumentScannerTool: React.FC = () => {
                 >
                   <Upload className="w-4 h-4" />
                   <span>{t.scanner.importGallery}</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Live Camera Preview */}
-          {cameraActive && (
-            <div className="rounded-2xl border border-[#EDE8FF] dark:border-[#2C2552] bg-slate-950 overflow-hidden">
-              <video ref={videoRef} playsInline muted className="w-full max-h-[460px] object-contain mx-auto" />
-              <div className="p-4 bg-slate-900 flex items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void captureFromVideo();
-                  }}
-                  className="min-h-[48px] px-6 rounded-xl bg-[#10B981] text-white text-sm font-bold hover:bg-[#059669] inline-flex items-center gap-2"
-                >
-                  <Camera className="w-4 h-4" />
-                  <span>{t.scanner.capturePhoto}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={stopCamera}
-                  className="min-h-[48px] px-4 rounded-xl bg-slate-800 text-slate-200 text-sm font-semibold inline-flex items-center gap-2"
-                >
-                  <VideoOff className="w-4 h-4" />
-                  <span>{t.scanner.stopCamera}</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Stage 2: Interactive 4-Corner Perspective Crop */}
-          {stage === 'crop' && sourceUrl && (
-            <div className="rounded-2xl border border-[#2C2552] bg-[#0B0D11] text-white p-4 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs text-white/75">{t.scanner.dragCornersHint}</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (sourceUrl) URL.revokeObjectURL(sourceUrl);
-                    setSourceUrl(null);
-                    setStage('capture');
-                  }}
-                  className="text-xs font-semibold text-white/60 hover:text-white"
-                >
-                  {t.cancel}
-                </button>
-              </div>
-
-              <div
-                ref={cropOverlayRef}
-                onPointerMove={handleCropPointerMove}
-                onPointerUp={() => setDraggingCorner(null)}
-                onPointerLeave={() => setDraggingCorner(null)}
-                className="relative select-none touch-none rounded-xl overflow-hidden bg-black mx-auto max-w-full flex justify-center"
-              >
-                <img src={sourceUrl} alt="Document source" className="w-full max-h-[54vh] object-contain block" />
-                <svg
-                  className="absolute inset-0 w-full h-full pointer-events-none"
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                >
-                  <polygon
-                    points={corners.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')}
-                    fill="rgba(16,185,129,0.16)"
-                    stroke="#10B981"
-                    strokeWidth="0.7"
-                  />
-                </svg>
-                {corners.map((pt, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    aria-label={`Corner ${idx + 1}`}
-                    onPointerDown={(e) => {
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      setDraggingCorner(idx);
-                    }}
-                    className="absolute w-9 h-9 -ml-4.5 -mt-4.5 rounded-full bg-[#10B981] border-2 border-white shadow-lg cursor-grab active:cursor-grabbing"
-                    style={{left: `${pt.x * 100}%`, top: `${pt.y * 100}%`}}
-                  />
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const img = await loadImageElement(sourceUrl);
-                    setCorners(detectDocumentCorners(img));
-                  }}
-                  className="min-h-[44px] px-4 rounded-xl border border-white/20 text-xs font-semibold text-white hover:bg-white/10"
-                >
-                  {t.scanner.autoDetect}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleConfirmCrop();
-                  }}
-                  className="min-h-[46px] px-6 rounded-full bg-[#10B981] hover:bg-[#059669] text-white text-sm font-bold inline-flex items-center gap-2 shadow-lg shadow-emerald-500/25"
-                >
-                  <span>{language === 'hi' ? 'आगे: फ़िल्टर और एडिट' : 'Next: Enhance & Filter'}</span>
-                  <Check className="w-4 h-4" />
                 </button>
               </div>
             </div>
